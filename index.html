@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#0b2e1a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Hearts</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%99%A5%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <style>
 :root{--felt:#14532d;--felt2:#0b2e1a;--gold:#facc15;--rose:#f43f5e;--cw:58px;--ch:82px}
@@ -150,6 +152,9 @@ h1 span{color:var(--rose)}
   <button id="join" class="btn-w" disabled>Join game</button>
   <div id="err" class="err"></div>
   <div id="conn" class="dim">Connecting…</div>
+  <div class="or">no signal? no friends around?</div>
+  <button id="resumeOffline" class="btn-w" hidden>Continue offline game</button>
+  <button id="offline" class="btn-w ghost">Play offline vs computer</button>
   <div class="menu-links">
     <button class="ghost small" id="rulesBtn">Rules</button>
     <button class="ghost small" id="setBtn">Google Sheet &amp; past games</button>
@@ -157,7 +162,7 @@ h1 span{color:var(--rose)}
 </div>
 
 <div id="lobby" class="screen" hidden>
-  <div class="dim">Room code</div>
+  <div class="dim" id="rcLabel">Room code</div>
   <div class="code" id="rc"></div>
   <div class="box" id="seats"></div>
   <button id="invite" class="btn-w">Invite players</button>
@@ -252,8 +257,50 @@ const firebaseConfig = {
   messagingSenderId: "900615888538",
   appId: "1:900615888538:web:555d88dec6f1df27ba4923"
 };
-firebase.initializeApp(firebaseConfig);
-const db=firebase.database(), auth=firebase.auth();
+// With no signal the Firebase scripts may not load at all. Offline play still works.
+const HAS_FB=typeof firebase!=='undefined';
+if(HAS_FB)firebase.initializeApp(firebaseConfig);
+const ONLINE_DB=HAS_FB?firebase.database():null, auth=HAS_FB?firebase.auth():null;
+let db=ONLINE_DB;
+let OFFLINE=false;
+
+/* ---------- offline: a pretend Firebase that lives on this phone ---------- */
+// Same calls the online game uses (ref/on/off/once/set/update/remove/transaction), so the
+// whole game runs unchanged against it. Saved to the phone, so an offline game survives
+// the app closing.
+const LocalDB=(()=>{
+  let tree={};
+  try{tree=JSON.parse(localStorage.getItem('heartsOffline')||'{}')||{}}catch{}
+  const L=[];  // {path,h,last}
+  const parts=p=>p.split('/').filter(Boolean);
+  const clone=v=>v==null?null:JSON.parse(JSON.stringify(v));
+  const get=p=>{const v=parts(p).reduce((o,k)=>o==null?undefined:o[k],tree);return v===undefined?null:clone(v)};
+  const prune=o=>{if(o&&typeof o==='object'){for(const k of Object.keys(o)){o[k]=prune(o[k]);if(o[k]==null)delete o[k]}if(!Object.keys(o).length)return null}return o};
+  let saveT=null;
+  function put(p,v){
+    const ks=parts(p);v=clone(v);
+    if(!ks.length)tree=v||{};
+    else{let o=tree;for(const k of ks.slice(0,-1)){if(o[k]==null||typeof o[k]!=='object')o[k]={};o=o[k]}
+      if(v==null)delete o[ks.at(-1)];else o[ks.at(-1)]=v}
+    tree=prune(tree)||{};
+    clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('heartsOffline',JSON.stringify(tree))}catch{}},200);
+    setTimeout(notify);
+  }
+  function notify(){for(const l of [...L]){const k=JSON.stringify(get(l.path));if(k!==l.last){l.last=k;l.h(snap(get(l.path)))}}}
+  const snap=v=>({val:()=>clone(v),exists:()=>v!=null});
+  return {
+    ref:path=>({
+      once:async()=>snap(get(path)),
+      on(ev,h){const l={path,h,last:JSON.stringify(get(path))};L.push(l);setTimeout(()=>h(snap(get(path))));return h},
+      off(ev,h){for(let i=L.length-1;i>=0;i--)if(L[i].path===path&&(!h||L[i].h===h))L.splice(i,1)},
+      set:async v=>put(path,v),
+      remove:async()=>put(path,null),
+      update:async o=>{for(const [k,v] of Object.entries(o))put(path+'/'+k,v)},
+      transaction:async fn=>{const nv=fn(get(path));if(nv===undefined)return {committed:false};put(path,nv);return {committed:true}}
+    })
+  };
+})();
+const OFF_CODE='SOLO', OFF_UID='this-phone';
 
 /* ---------- helpers ---------- */
 const $=id=>document.getElementById(id);
@@ -302,7 +349,8 @@ let LISTENS=[];               // Firebase listeners for the current room
 // Back to the main menu. Your seat is kept, so you can come back with the room code.
 function leaveRoom(){
   if(!CODE)return;
-  if(STATUS==='playing'&&MY>=0&&!confirm(IS_HOST
+  if(OFFLINE&&STATUS==='playing'&&!confirm('Leave the game? It is saved. Tap "Continue offline game" to pick up where you left off.'))return;
+  if(!OFFLINE&&STATUS==='playing'&&MY>=0&&!confirm(IS_HOST
     ?'Leave the game? It pauses until you come back. Tap "Back to game" or use the room code to return.'
     :'Leave the game? Your seat is saved. Join again with the room code to sit back down.'))return;
   LISTENS.forEach(r=>r.off());LISTENS=[];
@@ -311,14 +359,16 @@ function leaveRoom(){
   $('ov').style.display='none';$('ov').dataset.k='';
   ['invHostBack','exportBack'].forEach(closeSheet);
   $('rejoin').hidden=true;
-  screen('menu');offerRejoin();
+  if(OFFLINE){OFFLINE=false;db=ONLINE_DB;UID=auth&&auth.currentUser?auth.currentUser.uid:null}
+  screen('menu');offerRejoin();offerOffline();
 }
 
-auth.onAuthStateChanged(u=>{if(u){UID=u.uid;$('create').disabled=$('join').disabled=false;$('conn').textContent='';offerRejoin()}});
+if(auth)auth.onAuthStateChanged(u=>{if(u){if(!OFFLINE)UID=u.uid;$('create').disabled=$('join').disabled=false;$('conn').textContent='';showSignal();offerRejoin()}});
+else $('conn').textContent="Online play needs a connection. You can still play offline.";
 // If this phone was in a game (page reloaded, phone slept), offer a one-tap way back in.
 async function offerRejoin(){
   const code=store.get('heartsRoom','');
-  if(!code||CODE||new URLSearchParams(location.search).get('join'))return;
+  if(!code||CODE||!db||OFFLINE||new URLSearchParams(location.search).get('join'))return;
   try{
     const v=(await db.ref(`rooms/${code}/seats`).once('value')).val()||{};
     const seat=Object.values(v).find(x=>x&&x.uid===UID);
@@ -327,14 +377,40 @@ async function offerRejoin(){
     b.onclick=()=>{b.hidden=true;enter(code,seat.name)};
   }catch{}
 }
-auth.signInAnonymously().catch(e=>{$('conn').textContent='Could not connect: '+e.message});
+if(auth)auth.signInAnonymously().catch(e=>{$('conn').textContent=navigator.onLine?'Could not connect: '+e.message:'No signal. You can still play offline.'});
+const showSignal=()=>{if(!navigator.onLine)$('conn').textContent='No signal. You can still play offline.';else if($('conn').textContent.startsWith('No signal'))$('conn').textContent=''};
+window.addEventListener('offline',showSignal);window.addEventListener('online',showSignal);showSignal();
+offerOffline();
+
+// Offline game against the computer, on this phone only.
+async function startOffline(){
+  const name=$('name').value.trim().slice(0,16)||'You';
+  if($('name').value.trim())store.set('heartsName',name);
+  OFFLINE=true;db=LocalDB;UID=OFF_UID;
+  await db.ref('rooms').remove();
+  await db.ref(`rooms/${OFF_CODE}`).update({host:UID,state:{status:'lobby',cfg:{...DEFAULT_CFG,...store.get('heartsCfg',{})}},'seats/0':{uid:UID,name}});
+  enter(OFF_CODE,name);
+}
+async function resumeOffline(){
+  OFFLINE=true;db=LocalDB;UID=OFF_UID;
+  const seat=(await db.ref(`rooms/${OFF_CODE}/seats/0`).once('value')).val();
+  enter(OFF_CODE,seat?seat.name:'You');
+}
+async function offerOffline(){
+  const st=(await LocalDB.ref(`rooms/${OFF_CODE}/state/status`).once('value')).val();
+  $('resumeOffline').hidden=st!=='playing'||!!CODE;
+}
+$('offline').onclick=startOffline;
+$('resumeOffline').onclick=resumeOffline;
 $('name').value=store.get('heartsName','');
 
 const err=m=>$('err').textContent=m;
 const nameIn=()=>{const n=$('name').value.trim().slice(0,16);if(!n)err('Enter your name first');return n};
 
 /* ---------- lobby ---------- */
+const NO_SIGNAL='No signal. Use "Play offline vs computer", or try again when you have signal.';
 async function createGame(){
+  if(!navigator.onLine)return err(NO_SIGNAL);
   const name=nameIn();if(!name)return;
   store.set('heartsName',name);
   let code;
@@ -347,6 +423,7 @@ async function createGame(){
 
 // Seats a player in the first open seat (or resumes their seat), then opens the room.
 async function joinRoom(code,name){
+  if(!auth)throw new Error('No connection. Try again when you have signal.');
   if(!auth.currentUser)await auth.signInAnonymously();
   UID=auth.currentUser.uid;
   if(!(await db.ref(`rooms/${code}/host`).once('value')).exists())throw new Error('No game with that code');
@@ -371,6 +448,7 @@ async function joinRoom(code,name){
   throw new Error('This game is full');
 }
 async function joinGame(){
+  if(!navigator.onLine)return err(NO_SIGNAL);
   const name=nameIn();if(!name)return;
   const code=$('code').value.trim().toUpperCase();
   if(code.length!==4)return err('Enter the 4-letter room code');
@@ -380,7 +458,8 @@ async function joinGame(){
 async function enter(code,name){
   if(CODE)return;
   CODE=code;MYNAME=name;err('');
-  store.set('heartsRoom',code);
+  if(!OFFLINE)store.set('heartsRoom',code);
+  $('resumeOffline').hidden=true;$('rejoin').hidden=true;
   const R_=`rooms/${code}`;
   IS_HOST=(await db.ref(R_+'/host').once('value')).val()===UID;
   LISTENS=[db.ref(R_+'/seats'),db.ref(R_+'/state'),db.ref(R_+'/private/'+UID+'/d')];
@@ -422,11 +501,14 @@ function lobbyUI(){
     b.disabled=!IS_HOST||(id==='optN'&&+b.dataset.v<=lastTaken);
   });
   seg('optN',CFG.n);seg('optT',CFG.target);seg('optJ',CFG.jd?1:0);
-  $('gmTitle').textContent=IS_HOST?'Game master settings':'Game settings (set by the host)';
+  $('gmTitle').textContent=OFFLINE?'Offline game':IS_HOST?'Game master settings':'Game settings (set by the host)';
+  $('invite').hidden=OFFLINE;
+  $('rcLabel').textContent=OFFLINE?'Offline: you vs the computer':'Room code';
+  $('rc').hidden=OFFLINE;
   $('deckNote').textContent={3:'3 players: 2♣ removed, 17 cards each, 3♣ leads',4:'4 players: full deck, 13 cards each',5:'5 players: 2♣ and 2♦ removed, 10 cards each, 3♣ leads'}[n];
   $('start').hidden=!IS_HOST;
   const humans=SEATS.slice(0,n).filter(Boolean).length;
-  $('lmsg').textContent=IS_HOST?`${humans} of ${n} seats taken. Empty seats will be played by the computer.`:'Waiting for the host to start the game…';
+  $('lmsg').textContent=OFFLINE?'No signal needed. Finished games are saved under "Google Sheet & past games" so you can export them later.':IS_HOST?`${humans} of ${n} seats taken. Empty seats will be played by the computer.`:'Waiting for the host to start the game…';
 }
 function setCfg(patch){
   if(!IS_HOST)return;
@@ -998,10 +1080,15 @@ $('invText').onclick=()=>{
     finally{refresh()}
   };
   $('invGo').onclick=go;
+  if(!auth){openSheet('invJoinBack');$('invMsg').textContent='No connection. Open the link again when you have signal.';return}
   await new Promise(res=>{const un=auth.onAuthStateChanged(u=>{if(u){un();res()}})});
   if($('invName').value.trim())go();      // returning player: straight in
   else openSheet('invJoinBack');
 })();
+
+// Save the app on the phone so it opens with no signal.
+if('serviceWorker' in navigator&&location.protocol==='https:'||location.hostname==='localhost')
+  navigator.serviceWorker&&navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>

@@ -27,6 +27,14 @@ Tap **Menu** (in a game) or **Main menu** (in the lobby) to go back to the main 
 - The game ends when someone reaches the target. Lowest score wins, and a tie means everyone tied wins.
 - **3 players:** 2♣ removed, 17 cards each. **5 players:** 2♣ and 2♦ removed, 10 cards each.
 
+## Offline
+
+- **Play offline vs computer** on the main menu starts a game on your phone alone, against computer players. No signal is needed and it uses the same rules and settings (3/4/5 players, play to 50/100/150, Jack of ♦).
+- An offline game is saved on the phone. If you leave it or the app closes, tap **Continue offline game**.
+- Finished offline games go into **Google Sheet & past games**, so you can export them to the sheet once you have signal.
+- After you've opened the game once with signal, it opens with no signal too. Tip: on iPhone tap **Share → Add to Home Screen** (Android: **⋮ → Add to Home screen**) so it works like an app.
+- Playing with friends still needs signal on every phone.
+
 ## Google Sheet (one-time setup)
 
 The sheet is rebuilt so each export just adds rows. Your old layout (a column per player) and the wins table are kept, but they're now calculated automatically.
@@ -54,7 +62,8 @@ The game is a static page (`index.html` and `rules.js`). To put it online with G
 
 ## Files
 
-- `index.html`: the app (screens, multiplayer, export)
+- `index.html`: the app (screens, multiplayer, offline play, export)
+- `sw.js`, `manifest.webmanifest`, `icon.svg`: let the app open with no signal and go on your home screen
 - `rules.js`: the rules, scoring and computer players
 - `google-sheet/Code.gs`: the Apps Script for the spreadsheet
 - `test/rules.test.js`: rules tests (`npm test`)
