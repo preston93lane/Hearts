@@ -112,3 +112,100 @@ test('computer players only make legal moves, every hand scores correctly', () =
     }
   }
 });
+
+/* ---------------- computer levels ---------------- */
+import { moonThreat, assignPersonas, wantsMoon, moonStrength, deal as dealCards } from '../rules.js';
+
+test('hard passing empties a short club or diamond suit and keeps low spades', () => {
+  const hand = ['4C', '9C', '3D', '6D', '8D', 'TD', '2S', '5S', '7S', '9S', '3H', '6H', '8H'];
+  const p = aiPass(hand, {}, { level: 'hard' });
+  assert.ok(p.includes('4C') && p.includes('9C'), `expected clubs voided, got ${p}`);
+  assert.ok(!p.some((c) => c[1] === 'S'), 'low spades kept as Q♠ protection');
+});
+
+test('hard passes an unprotected Q♠ but keeps a protected one', () => {
+  assert.ok(aiPass(['QS', '3S', '4C', '5C', '6C', '9D', 'TD', 'JD', 'KD', '2H', '4H', '7H', '9H'], {}, { level: 'hard' }).includes('QS'));
+  assert.ok(!aiPass(['QS', '3S', '4S', '6S', '8S', '9D', 'TD', 'JD', 'KD', '2H', '4H', '7H', 'AC'], {}, { level: 'hard' }).includes('QS'));
+});
+
+test('every level passes 3 different cards from its own hand', () => {
+  for (const level of ['easy', 'medium', 'hard']) {
+    for (const persona of [null, 'moon', 'cutthroat', 'careful']) {
+      for (let i = 0; i < 200; i++) {
+        const h = dealCards(4)[0];
+        const p = aiPass(h, { jd: i % 2 === 0 }, { level, persona });
+        assert.equal(new Set(p).size, 3);
+        assert.ok(p.every((c) => h.includes(c)));
+      }
+    }
+  }
+});
+
+test('noticing a moon: hard first, easy last', () => {
+  const ctx = { handPts: [0, 9, 0, 0] };
+  assert.equal(moonThreat(ctx, 'hard'), 1);
+  assert.equal(moonThreat(ctx, 'medium'), 1);
+  assert.equal(moonThreat(ctx, 'easy', () => 0.9), -1);
+  assert.equal(moonThreat({ handPts: [0, 6, 0, 0] }, 'medium'), -1);
+  assert.equal(moonThreat({ handPts: [0, 6, 1, 0] }, 'hard'), -1); // someone else has a point: no moon possible
+});
+
+test('stopping a moon', () => {
+  const base = { firstTrick: false, heartsBroken: true, n: 4, handPts: [0, 14, 0, 0], level: 'medium', rnd: () => 0.99 };
+  // the shooter is winning a heart trick: beat it
+  assert.equal(aiPlay(['KH', '3H', '4C'], { ...base, me: 2, trick: [{ p: 1, c: '9H' }] }), 'KH');
+  // out of diamonds, someone other than the shooter is winning: hand them a heart
+  assert.equal(aiPlay(['5H', 'AH', '2C'], { ...base, me: 0, trick: [{ p: 1, c: '4D' }, { p: 2, c: 'KD' }, { p: 3, c: '2D' }] }), '5H');
+  // out of diamonds, the shooter is winning: don't feed them
+  assert.equal(aiPlay(['5H', 'AH', '2C'], { ...base, me: 0, trick: [{ p: 2, c: '4D' }, { p: 3, c: '2D' }, { p: 1, c: 'KD' }] }), '2C');
+});
+
+test('hard personalities: exactly one moon shooter, humans have none', () => {
+  const players = [{ human: true }, { human: false }, { human: false }, { human: false }];
+  for (let i = 0; i < 50; i++) {
+    const p = assignPersonas(players, 'hard');
+    assert.equal(p[0], null);
+    assert.equal(p.filter((x) => x === 'moon').length, 1);
+  }
+  assert.deepEqual(assignPersonas(players, 'medium'), [null, null, null, null]);
+  const monster = ['AH', 'KH', 'QH', 'JH', 'TH', '9H', 'AS', 'KS', 'AC', 'KC', 'AD', 'KD', 'QD'];
+  assert.ok(moonStrength(monster) > 30);
+  assert.ok(wantsMoon(monster, 'hard', 'moon') && wantsMoon(monster, 'medium', null));
+  assert.ok(!wantsMoon(monster, 'hard', 'careful') && !wantsMoon(monster, 'easy', null));
+});
+
+test('every level and personality plays only legal cards with full table knowledge', () => {
+  const seatsFor = [
+    [{ level: 'easy' }, { level: 'medium' }, { level: 'hard', persona: 'moon' }, { level: 'hard', persona: 'cutthroat' }, { level: 'hard', persona: 'careful' }],
+  ][0];
+  for (const n of [3, 4, 5]) {
+    for (let g = 0; g < 60; g++) {
+      const seats = [...Array(n)].map((_, i) => seatsFor[(i + g) % seatsFor.length]);
+      const jd = g % 2 === 0;
+      let hands = dealCards(n);
+      const ps = hands.map((h, i) => aiPass(h, { jd }, seats[i]));
+      hands = hands.map((h, i) => [...h.filter((c) => !ps[i].includes(c)), ...ps[(i - 1 + n) % n]]);
+      const plans = hands.map((h, i) => (wantsMoon(h, seats[i].level, seats[i].persona) ? 'moon' : null));
+      const taken = hands.map(() => []), voids = hands.map(() => []);
+      let turn = hands.findIndex((h) => h.includes(leadCard(n))), heartsBroken = false;
+      for (let t = 0; hands[0].length; t++) {
+        const trick = [];
+        for (let k = 0; k < n; k++) {
+          const p = (turn + k) % n;
+          const ctx = { trick, firstTrick: t === 0, heartsBroken, n, lead: leadCard(n), me: p,
+            handPts: taken.map(trickPoints), played: [...taken.flat(), ...trick.map((x) => x.c)], voids,
+            totals: Array(n).fill(0), level: seats[p].level, persona: seats[p].persona, plan: plans[p] };
+          const c = aiPlay(hands[p], ctx, { jd });
+          assert.ok(legalPlays(hands[p], ctx).includes(c), `illegal ${c} by ${seats[p].level}`);
+          if (trick.length && c[1] !== trick[0].c[1]) voids[p].push(trick[0].c[1]);
+          hands[p] = hands[p].filter((x) => x !== c);
+          trick.push({ p, c });
+          if (c[1] === 'H') heartsBroken = true;
+        }
+        turn = trickWinner(trick);
+        taken[turn].push(...trick.map((x) => x.c));
+      }
+      assert.equal(taken.map(trickPoints).reduce((a, b) => a + b, 0), 26);
+    }
+  }
+});

@@ -128,41 +128,240 @@ export function winners(totals) {
   return totals.map((t, i) => (t === low ? i : -1)).filter((i) => i >= 0);
 }
 
-/* ---------------- computer players ---------------- */
+/* ---------------- computer players ----------------
+ *
+ * Three levels:
+ *   easy    Basic play with mistakes. Passes its worst-looking cards without much thought.
+ *           Notices someone shooting the moon only late, and not always.
+ *   medium  Solid basic play with the odd slip. Empties a one-card club or diamond suit when
+ *           passing, otherwise sends high cards.
+ *           Notices a moon attempt partway through. Shoots the moon only with a huge hand.
+ *   hard    Tracks every card played and who is out of which suit. Passes with a plan
+ *           (unprotected Q♠, high spades, voiding clubs or diamonds, then high cards).
+ *           Spots a moon attempt early and stops it. Each computer gets a personality.
+ *
+ * Personalities (hard only):
+ *   moon       Aggressive. Goes for the moon whenever its hand gives it a real chance.
+ *   cutthroat  Saves its points for whoever is winning the game, and defends hard.
+ *   careful    Ducks everything and never tries the moon.
+ */
+
+export const LEVELS = ['easy', 'medium', 'hard'];
+export const PERSONAS = {
+  moon: { icon: '🌙', label: 'Moon shooter' },
+  cutthroat: { icon: '🗡️', label: 'Cutthroat' },
+  careful: { icon: '🛡️', label: 'Careful' },
+};
 
 const highest = (cs) => cs.reduce((a, b) => (rv(b) > rv(a) ? b : a));
 const lowest = (cs) => cs.reduce((a, b) => (rv(b) < rv(a) ? b : a));
+const ofSuit = (cs, s) => cs.filter((c) => su(c) === s);
+const counts = (h) => { const c = { C: 0, D: 0, S: 0, H: 0 }; h.forEach((x) => c[su(x)]++); return c; };
 
-export function aiPass(hand, { jd = false } = {}) {
-  const spades = hand.filter((c) => su(c) === 'S').length;
-  const danger = (c) => {
-    if (c === 'QS') return spades >= 5 ? 30 : 100;
-    if (c === 'AS' || c === 'KS') return spades >= 5 ? 15 : 90;
-    if (jd && c === 'JD') return -50;
-    if (su(c) === 'H') return 20 + rv(c);
-    return rv(c);
-  };
-  return [...hand].sort((a, b) => danger(b) - danger(a)).slice(0, 3);
+// One computer on hard is always the moon shooter; the rest are cutthroat or careful.
+export function assignPersonas(players, level, rnd = Math.random) {
+  if (level !== 'hard') return players.map(() => null);
+  const cpus = shuffle(players.map((p, i) => (p.human ? -1 : i)).filter((i) => i >= 0), rnd);
+  const out = players.map(() => null);
+  cpus.forEach((i, k) => { out[i] = k === 0 ? 'moon' : (k % 2 ? 'cutthroat' : 'careful'); });
+  return out;
 }
 
-export function aiPlay(hand, ctx, { jd = false } = {}) {
+// How good a hand is for shooting the moon: high cards, plus long hearts at the top.
+export function moonStrength(hand) {
+  const honor = { A: 4, K: 3, Q: 2, J: 1 };
+  let s = hand.reduce((t, c) => t + (honor[c[0]] || 0), 0);
+  const h = ofSuit(hand, 'H');
+  s += ['AH', 'KH', 'QH', 'JH'].filter((c) => hand.includes(c)).length * 2;
+  if (h.length >= 5) s += h.length;
+  // Fewer short-suit losers is better: count low cards in suits with no top card.
+  for (const suit of SUITS) {
+    const cs = ofSuit(hand, suit);
+    if (cs.length && !cs.some((c) => rv(c) >= rv('QS'))) s -= cs.filter((c) => rv(c) < rv('TS')).length;
+  }
+  return Math.round((s * 13) / hand.length); // scale so 3- and 5-player hands compare to 13 cards
+}
+
+export function wantsMoon(hand, level, persona, slack = 0) {
+  if (level === 'easy' || persona === 'careful') return false;
+  const s = moonStrength(hand) + slack;
+  if (persona === 'moon') return s >= 21 && (hand.includes('AH') || hand.includes('KH'));
+  if (level === 'hard') return s >= 31 && hand.includes('AH');
+  return s >= 34 && hand.includes('AH');
+}
+
+/* ----- passing ----- */
+
+export function aiPass(hand, cfg = {}, { level = 'medium', persona = null, rnd = Math.random } = {}) {
+  if (level === 'easy') return passEasy(hand, cfg, rnd);
+  if (wantsMoon(hand, level, persona, 3)) return passForMoon(hand);
+  return level === 'hard' ? passSmart(hand, cfg) : passMedium(hand, cfg);
+}
+
+// Easy: grabs three of its five scariest-looking cards.
+function passEasy(hand, { jd = false }, rnd) {
+  const danger = (c) => (c === 'QS' ? 100 : su(c) === 'H' ? 20 + rv(c) : (jd && c === 'JD') ? -50 : rv(c) + rnd() * 6);
+  return shuffle([...hand].sort((a, b) => danger(b) - danger(a)).slice(0, 5), rnd).slice(0, 3);
+}
+
+// Medium: empties a club or diamond suit if it has just one card, then sends high cards.
+function passMedium(hand, { jd = false }) {
+  const c = counts(hand), spades = c.S;
+  const picks = [];
+  const add = (x) => { if (picks.length < 3 && hand.includes(x) && !picks.includes(x)) picks.push(x); };
+  const minor = ['C', 'D'].filter((s) => c[s] === 1 && !(jd && s === 'D' && hand.includes('JD')))
+    .sort((a, b) => c[a] - c[b])[0];
+  if (minor) ofSuit(hand, minor).forEach(add);
+  const danger = (x) => {
+    if (x === 'QS') return spades >= 5 ? 20 : 100;
+    if (x === 'AS' || x === 'KS') return spades >= 5 ? 10 : 80;
+    if (jd && x === 'JD') return -50;
+    if (su(x) === 'H') return 8 + rv(x);
+    if (su(x) === 'S') return rv(x) - 6; // low spades protect against the Q♠
+    return rv(x) + (rv(x) >= rv('QC') ? 6 : 0);
+  };
+  [...hand].sort((a, b) => danger(b) - danger(a)).forEach(add);
+  return picks;
+}
+
+// Hard: unprotected Q♠ first, then the high spades that would catch it, then
+// empty out clubs or diamonds so it can throw away whatever it likes when that suit is led,
+// then high cards in its longest-odds suits. Keeps low spades and low cards.
+function passSmart(hand, { jd = false }) {
+  const c = counts(hand);
+  const hasQ = hand.includes('QS');
+  const picks = [];
+  const add = (x) => { if (picks.length < 3 && hand.includes(x) && !picks.includes(x)) picks.push(x); };
+  if (hasQ && c.S <= 3) add('QS');
+  if (!hasQ && c.S <= 3) { add('AS'); add('KS'); }
+  const room = 3 - picks.length;
+  const maxRank = (s) => Math.max(...ofSuit(hand, s).map(rv));
+  const voidable = ['C', 'D']
+    .filter((s) => c[s] > 0 && c[s] <= room && !(jd && s === 'D' && hand.includes('JD')))
+    .sort((a, b) => c[a] - c[b] || maxRank(b) - maxRank(a));
+  if (voidable.length) ofSuit(hand, voidable[0]).forEach(add);
+  const danger = (x) => {
+    const r = rv(x), n = c[su(x)];
+    if (x === 'QS') return hasQ && c.S >= 4 ? -20 : 100;
+    if (x === 'AS' || x === 'KS') return hasQ ? -5 : c.S <= 3 ? 90 : 25;
+    if (su(x) === 'S') return -30 + r; // keep low spades as Q♠ protection
+    if (jd && x === 'JD') return -60;
+    let d = r + (r >= rv('QC') ? 10 : 0);
+    if (su(x) === 'H') d += r >= rv('JH') ? 6 : -8;
+    if (n <= 2) d += 6; // short suit: closer to a void
+    return d;
+  };
+  [...hand].sort((a, b) => danger(b) - danger(a)).forEach(add);
+  return picks;
+}
+
+// Going for the moon: keep the high cards, pass the low ones (low hearts lose heart tricks).
+function passForMoon(hand) {
+  const keep = (x) => x === 'QS' || rv(x) >= rv('QC');
+  const pool = hand.filter((x) => !keep(x));
+  const c = counts(hand);
+  return (pool.length >= 3 ? pool : [...hand])
+    .sort((a, b) => rv(a) - rv(b) || c[su(a)] - c[su(b)]).slice(0, 3);
+}
+
+/* ----- playing ----- */
+
+// Who looks like they're shooting the moon. -1 if nobody (or nobody noticed yet).
+// One player has taken every point so far; how many points it takes to notice depends on level.
+export function moonThreat(ctx, level = 'medium', rnd = Math.random) {
+  const pts = ctx.handPts;
+  if (!pts) return -1;
+  const holders = pts.map((x, i) => (x > 0 ? i : -1)).filter((i) => i >= 0);
+  if (holders.length !== 1) return -1;
+  const p = holders[0];
+  const need = { hard: 5, medium: 8, easy: 16 }[level] ?? 11;
+  if (pts[p] < need) return -1;
+  if (level === 'easy' && rnd() < 0.4) return -1;
+  return p;
+}
+
+// ctx: legalPlays ctx plus { n, me, handPts, played, voids, totals, level, persona, plan, rnd }
+export function aiPlay(hand, ctx, cfg = {}) {
   const legal = legalPlays(hand, ctx);
   if (legal.length === 1) return legal[0];
-  const { trick, n } = ctx;
+  const level = ctx.level || 'medium';
+  const rnd = ctx.rnd || Math.random;
+  const slip = { easy: 0.3, medium: 0.08 }[level] || 0; // chance of an off-the-cuff play
+  if (rnd() < slip) return legal[Math.floor(rnd() * legal.length)];
 
+  const threat = moonThreat(ctx, level, rnd);
+  if (threat >= 0 && threat !== ctx.me) {
+    const c = stopMoon(legal, ctx, threat);
+    if (c) return c;
+  }
+  if (ctx.plan === 'moon' && moonAlive(ctx)) return shootPlay(hand, legal, ctx);
+  return level === 'hard' ? smartPlay(hand, legal, ctx, cfg) : basicPlay(legal, ctx, cfg);
+}
+
+const moonAlive = (ctx) => !ctx.handPts || ctx.handPts.every((x, i) => i === ctx.me || x === 0);
+
+function trickState(ctx) {
+  const { trick, n } = ctx;
+  const w = trickWinner(trick);
+  return { led: su(trick[0].c), winP: w, winCard: trick.find((t) => t.p === w).c,
+    last: trick.length === n - 1, cards: trick.map((t) => t.c) };
+}
+
+// Someone is running away with every point: take one yourself, or hand one to someone else.
+function stopMoon(legal, ctx, t) {
+  const { trick } = ctx;
   if (!trick.length) {
-    // Lead low, and don't lead high spades into a possible Q♠.
+    const hearts = ofSuit(legal, 'H');
+    return hearts.length ? highest(hearts) : null; // a high heart may win and take a point
+  }
+  const { led, winP, winCard, cards } = trickState(ctx);
+  const tPlayed = trick.some((x) => x.p === t);
+  const pts = trickPoints(cards);
+  if (su(legal[0]) === led) {
+    const over = legal.filter((c) => rv(c) > rv(winCard));
+    if (winP === t && over.length && (pts > 0 || led === 'H')) return lowest(over);
+    if (!tPlayed && (pts > 0 || led === 'H') && over.length) return highest(legal);
+    return null;
+  }
+  // Out of the suit led.
+  const nonPoints = legal.filter((c) => !isPointCard(c));
+  if (winP === t || !tPlayed) return nonPoints.length ? highest(nonPoints) : null; // don't feed the shooter
+  const hearts = ofSuit(legal, 'H');
+  if (hearts.length) return lowest(hearts); // give the trick winner a point; keep high hearts as stoppers
+  return legal.includes('QS') ? 'QS' : null;
+}
+
+// Trying to take every point: lead winners, win every trick with points, never give points away.
+function shootPlay(hand, legal, ctx) {
+  const seen = new Set([...(ctx.played || []), ...hand]);
+  const boss = (c) => RANKS.slice(rv(c) + 1).split('').every((r) => seen.has(r + su(c)));
+  if (!ctx.trick.length) {
+    const bosses = legal.filter(boss);
+    if (bosses.length) {
+      const nonHearts = bosses.filter((c) => su(c) !== 'H');
+      return highest(nonHearts.length ? nonHearts : bosses);
+    }
+    return highest(legal);
+  }
+  const { led, winCard, last } = trickState(ctx);
+  if (su(legal[0]) === led) {
+    const over = legal.filter((c) => rv(c) > rv(winCard));
+    if (over.length) return last ? lowest(over) : highest(over);
+    return lowest(legal);
+  }
+  const nonPoints = legal.filter((c) => !isPointCard(c));
+  return lowest(nonPoints.length ? nonPoints : legal);
+}
+
+// Medium (and the base of easy): sensible, no card memory.
+function basicPlay(legal, ctx, { jd = false }) {
+  if (!ctx.trick.length) {
     const safe = legal.filter((c) => !(su(c) === 'S' && rv(c) >= rv('QS')) && !(jd && c === 'JD'));
     const pool = safe.length ? safe : legal;
     const nonHearts = pool.filter((c) => su(c) !== 'H');
     return lowest(nonHearts.length ? nonHearts : pool);
   }
-
-  const led = su(trick[0].c);
-  const winCard = trick.find((t) => t.p === trickWinner(trick)).c;
-  const last = trick.length === n - 1;
-  const cards = trick.map((t) => t.c);
-
+  const { led, winCard, last, cards } = trickState(ctx);
   if (su(legal[0]) === led) {
     if (led === 'S' && legal.includes('QS') && (cards.includes('KS') || cards.includes('AS'))) return 'QS';
     // Grab J♦ (−10) when it wins a trick that has no points in it.
@@ -173,11 +372,87 @@ export function aiPlay(hand, ctx, { jd = false } = {}) {
     const pool = noQ.length ? noQ : legal;
     return last ? highest(pool) : lowest(pool);
   }
-
-  // Can't follow suit: dump the most dangerous card.
   for (const c of ['QS', 'AS', 'KS']) if (legal.includes(c)) return c;
-  const hearts = legal.filter((c) => su(c) === 'H');
+  const hearts = ofSuit(legal, 'H');
+  // Medium also hangs on to an ace or king of hearts while one player has all the points.
+  const hp = ctx.handPts || [];
+  const winP = trickWinner(ctx.trick);
+  if (hearts.length > 1 && hp[winP] > 0 && hp.filter((x) => x > 0).length === 1 && rv(highest(hearts)) >= rv('KH')) {
+    return highest(hearts.filter((x) => x !== highest(hearts)));
+  }
   if (hearts.length) return highest(hearts);
   const rest = legal.filter((c) => !(jd && c === 'JD'));
   return highest(rest.length ? rest : legal);
+}
+
+// Hard: remembers what's been played and who is out of which suit.
+function smartPlay(hand, legal, ctx, { jd = false }) {
+  const played = new Set(ctx.played || []);
+  const qOut = !played.has('QS') && !hand.includes('QS'); // Q♠ is still in someone else's hand
+  const voids = ctx.voids || [];
+  const others = [...Array(ctx.n).keys()].filter((i) => i !== ctx.me);
+  const someoneVoid = (s) => others.some((i) => (voids[i] || []).includes(s));
+  const totals = ctx.totals || [];
+  const leader = totals.length ? others.reduce((a, b) => (totals[b] < totals[a] ? b : a)) : -1;
+
+  if (!ctx.trick.length) {
+    let pool = legal.filter((c) => !(jd && c === 'JD'));
+    if (!pool.length) pool = legal;
+    // The moon shooter plays aggressively early: cashes high clubs and diamonds to take control.
+    if (ctx.persona === 'moon' && played.size < ctx.n * 3) {
+      const big = pool.filter((c) => (su(c) === 'C' || su(c) === 'D') && rv(c) >= rv('QC') && !someoneVoid(su(c)));
+      if (big.length) return highest(big);
+    }
+    // Holding no high spades while the Q♠ is out: lead spades to flush it out.
+    const sp = ofSuit(pool, 'S');
+    if (qOut && sp.length && !hand.some((c) => ['AS', 'KS'].includes(c))) return highest(sp);
+    // Don't lead high spades into the Q♠, and avoid suits someone is out of (they'd dump points on you).
+    const safe = pool.filter((c) => !(su(c) === 'S' && rv(c) >= rv('QS') && (qOut || hand.includes('QS'))));
+    const quiet = safe.filter((c) => !someoneVoid(su(c)) && su(c) !== 'H');
+    const nonHearts = safe.filter((c) => su(c) !== 'H');
+    const choice = quiet.length ? quiet : nonHearts.length ? nonHearts : safe.length ? safe : pool;
+    // Prefer the lowest card, from the shortest suit on a tie (to make a void sooner).
+    const c = counts(hand);
+    return choice.reduce((a, b) => (rv(b) < rv(a) || (rv(b) === rv(a) && c[su(b)] < c[su(a)]) ? b : a));
+  }
+
+  const { led, winP, winCard, last, cards } = trickState(ctx);
+  const pts = trickPoints(cards);
+  if (su(legal[0]) === led) {
+    if (led === 'S' && legal.includes('QS') && (cards.includes('KS') || cards.includes('AS'))) return 'QS';
+    if (jd && led === 'D' && legal.includes('JD') && rv('JD') > rv(winCard) && pts === 0 &&
+        (last || RANKS.slice(rv('JD') + 1).split('').every((r) => played.has(r + 'D') || cards.includes(r + 'D')))) return 'JD';
+    const under = legal.filter((c) => rv(c) < rv(winCard));
+    // Spades with the Q♠ still out: a high spade is only safe under a higher one already played.
+    if (under.length) return highest(under);
+    const noQ = legal.filter((c) => c !== 'QS');
+    const pool = noQ.length ? noQ : legal;
+    // Has to win: if it's last and there are no points, win with the highest card to get rid of it.
+    if (last && pts === 0) {
+      const notHighSpade = pool.filter((c) => !(su(c) === 'S' && qOut && rv(c) > rv('QS')));
+      return highest(notHighSpade.length ? notHighSpade : pool);
+    }
+    return lowest(pool);
+  }
+  // Out of the suit: get rid of the most dangerous card. Cutthroats save points for the game leader.
+  const cutthroat = ctx.persona === 'cutthroat';
+  const toLeader = winP === leader || ctx.trick.every((t) => t.p !== leader);
+  if (legal.includes('QS') && (!cutthroat || toLeader || legal.length <= 3)) return 'QS';
+  for (const c of ['AS', 'KS']) if (legal.includes(c) && (qOut || legal.includes('QS'))) return c;
+  const hearts = ofSuit(legal, 'H');
+  // While one player has every point so far, keep the top heart: it may be needed to stop a moon.
+  const hp = ctx.handPts || [];
+  const solo = hp.filter((x) => x > 0).length <= 1 && (hp[winP] > 0 || hp.every((x) => x === 0));
+  if (hearts.length > 1 && solo && rv(highest(hearts)) >= rv('QH') && winP !== ctx.me) {
+    const low = hearts.filter((x) => x !== highest(hearts));
+    if (!cutthroat || toLeader) return highest(low);
+  }
+  if (hearts.length && (!cutthroat || toLeader)) return highest(hearts);
+  const c = counts(hand);
+  const rest = legal.filter((x) => !(jd && x === 'JD') && !isPointCard(x));
+  if (rest.length) {
+    // Throw the highest card from the shortest suit, to empty it out.
+    return rest.reduce((a, b) => (c[su(b)] < c[su(a)] || (c[su(b)] === c[su(a)] && rv(b) > rv(a)) ? b : a));
+  }
+  return hearts.length ? highest(hearts) : highest(legal);
 }

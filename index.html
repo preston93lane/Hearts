@@ -70,6 +70,7 @@ h1 span{color:var(--rose)}
 .opp .meta{opacity:.8;font-size:12px}
 .opp.turn,.mebar.turn{border-color:var(--gold);box-shadow:0 0 14px #facc1566}
 .opp .ok{color:#86efac}
+.opp .persona{font-size:11px;color:#fde68a;white-space:nowrap}
 .p-left{left:6px;top:46%;transform:translateY(-50%)}
 .p-right{right:6px;top:46%;transform:translateY(-50%)}
 .p-top{top:6px;left:50%;transform:translateX(-50%)}
@@ -171,6 +172,7 @@ h1 span{color:var(--rose)}
     <div class="opt"><span>Players</span><div class="seg" id="optN"><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button></div></div>
     <div class="opt"><span>Play to</span><div class="seg" id="optT"><button data-v="50">50</button><button data-v="100">100</button><button data-v="150">150</button></div></div>
     <div class="opt"><span>Jack of ♦ = −10</span><div class="seg" id="optJ"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="opt"><span>Computers</span><div class="seg" id="optA"><button data-v="easy">Easy</button><button data-v="medium">Medium</button><button data-v="hard">Hard</button></div></div>
     <div class="dim" id="deckNote"></div>
   </div>
   <button id="start" class="btn-w" hidden>Start game</button>
@@ -231,6 +233,8 @@ h1 span{color:var(--rose)}
       <p>3 players: the 2♣ is removed (17 cards each). 5 players: the 2♣ and 2♦ are removed (10 cards each). The 3♣ leads instead of the 2♣.</p>
       <h4>Playing a card</h4>
       <p>Tap a card to pick it up, tap it again to play it.</p>
+      <h4>Computer players</h4>
+      <p><b>Easy:</b> makes mistakes, slow to notice someone shooting the moon. <b>Medium:</b> solid, notices a moon partway through. <b>Hard:</b> counts cards, passes with a plan (like emptying out clubs or diamonds), and stops moons early. On Hard each computer has a personality: 🌙 Moon shooter (aggressive, goes for the moon), 🗡️ Cutthroat (saves its points for whoever's winning), 🛡️ Careful (ducks everything).</p>
       <h4>Leaving</h4>
       <p>Tap Menu to go back to the main menu. Your seat is saved. Join again with the room code (same name) to sit back down where you were.</p>
     </div>
@@ -308,7 +312,8 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const T={think:850,trick:1500};
 const LET='ABCDEFGHJKLMNPQRSTUVWXYZ';
-const DEFAULT_CFG={n:4,target:100,jd:false};
+const DEFAULT_CFG={n:4,target:100,jd:false,ai:'medium'};
+const AI_NOTE={easy:'Easy computers make mistakes and are slow to spot a moon.',medium:'Medium computers play solid and catch a moon partway through.',hard:'Hard computers count cards, pass with a plan, and stop moons early. Each one gets a personality, and one always goes for the moon.'};
 const POS={3:['me','ul','ur'],4:['me','left','top','right'],5:['me','left','tl','tr','right']};
 const FLY={me:[0,170],left:[-170,0],right:[170,0],top:[0,-170],tl:[-110,-160],tr:[110,-160],ul:[-150,-100],ur:[150,-100]};
 const screen=id=>['menu','lobby','app'].forEach(x=>$(x).hidden=x!==id);
@@ -493,19 +498,19 @@ function lobbyUI(){
     const s=SEATS[i];
     return `<div class="row"><span>Seat ${i+1}</span>${
       s?`<span>${esc(s.name)}${s.uid===UID?' (you)':''}${i===0?' ★':''}${IS_HOST&&s.uid!==UID?` <button class="kick" data-kick="${i}" title="Remove">✕</button>`:''}</span>`:
-      MY===-1?`<button data-sit="${i}">Sit here</button>`:'<span class="dim">Computer</span>'}</div>`}).join('')+
+      MY===-1?`<button data-sit="${i}">Sit here</button>`:`<span class="dim">Computer (${CFG.ai||'medium'})</span>`}</div>`}).join('')+
     SEATS.slice(n).filter(Boolean).map(s=>`<div class="row"><span class="dim">Extra</span><span>${esc(s.name)}</span></div>`).join('');
   const lastTaken=SEATS.reduce((m,s,i)=>s?i:m,-1);
   const seg=(id,val)=>$(id).querySelectorAll('button').forEach(b=>{
     b.classList.toggle('on',String(val)===b.dataset.v);
     b.disabled=!IS_HOST||(id==='optN'&&+b.dataset.v<=lastTaken);
   });
-  seg('optN',CFG.n);seg('optT',CFG.target);seg('optJ',CFG.jd?1:0);
+  seg('optN',CFG.n);seg('optT',CFG.target);seg('optJ',CFG.jd?1:0);seg('optA',CFG.ai||'medium');
   $('gmTitle').textContent=OFFLINE?'Offline game':IS_HOST?'Game master settings':'Game settings (set by the host)';
   $('invite').hidden=OFFLINE;
   $('rcLabel').textContent=OFFLINE?'Offline: you vs the computer':'Room code';
   $('rc').hidden=OFFLINE;
-  $('deckNote').textContent={3:'3 players: 2♣ removed, 17 cards each, 3♣ leads',4:'4 players: full deck, 13 cards each',5:'5 players: 2♣ and 2♦ removed, 10 cards each, 3♣ leads'}[n];
+  $('deckNote').textContent={3:'3 players: 2♣ removed, 17 cards each, 3♣ leads',4:'4 players: full deck, 13 cards each',5:'5 players: 2♣ and 2♦ removed, 10 cards each, 3♣ leads'}[n]+'. '+AI_NOTE[CFG.ai||'medium'];
   $('start').hidden=!IS_HOST;
   const humans=SEATS.slice(0,n).filter(Boolean).length;
   $('lmsg').textContent=OFFLINE?'No signal needed. Finished games are saved under "Google Sheet & past games" so you can export them later.':IS_HOST?`${humans} of ${n} seats taken. Empty seats will be played by the computer.`:'Waiting for the host to start the game…';
@@ -518,6 +523,7 @@ function setCfg(patch){
 $('optN').onclick=e=>{const b=e.target.closest('button');if(b&&!b.disabled)setCfg({n:+b.dataset.v})};
 $('optT').onclick=e=>{const b=e.target.closest('button');if(b&&!b.disabled)setCfg({target:+b.dataset.v})};
 $('optJ').onclick=e=>{const b=e.target.closest('button');if(b&&!b.disabled)setCfg({jd:b.dataset.v==='1'})};
+$('optA').onclick=e=>{const b=e.target.closest('button');if(b&&!b.disabled)setCfg({ai:b.dataset.v})};
 $('seats').onclick=e=>{
   const k=e.target.closest('[data-kick]');
   if(k){if(confirm('Remove this player from the room?'))db.ref(`rooms/${CODE}/seats/${+k.dataset.kick}`).remove();return}
@@ -532,6 +538,7 @@ $('start').onclick=()=>{
   if(E)return;
   const n=CFG.n;
   const players=[...Array(n)].map((_,i)=>SEATS[i]?{uid:SEATS[i].uid,name:SEATS[i].name,human:true}:{name:'Computer '+(i+1),human:false});
+  R.assignPersonas(players,CFG.ai||'medium').forEach((pe,i)=>{if(pe)players[i].persona=pe});
   E={n,cfg:{...CFG},players,totals:Array(n).fill(0),log:[],handNo:1,phase:'deal',seq:0,
      gameId:gameIdNow(),hands:[],taken:[],trick:[],passes:{}};
   engine(E);
@@ -558,7 +565,7 @@ async function pub(e){
   e.seq++;
   const ctx=e.phase==='play';
   const data={
-    players:e.players.map(p=>({name:p.name,human:p.human})),n:e.n,cfg:e.cfg,totals:e.totals,log:e.log,
+    players:e.players.map(p=>({name:p.name,human:p.human,persona:p.persona||null})),n:e.n,cfg:e.cfg,totals:e.totals,log:e.log,
     handNo:e.handNo,passOff:e.passOff,phase:e.phase,passed:e.players.map((_,i)=>!!e.passes[i]),
     counts:e.hands.map(h=>h.length),handPts:e.taken.map(R.trickPoints),
     jdBy:e.cfg.jd?e.taken.findIndex(t=>t.includes('JD')):-1,
@@ -628,14 +635,18 @@ function syncSeats(e){
 }
 function dealHand(e){
   e.hands=R.deal(e.n);e.taken=e.hands.map(()=>[]);e.trick=[];e.trickNo=0;e.heartsBroken=false;
-  e.result=null;e.trickWinner=-1;e.passes={};e.recv=null;
+  e.result=null;e.trickWinner=-1;e.passes={};e.recv=null;e.voids=e.players.map(()=>[]);e.plan=e.players.map(()=>null);
   e.passOff=R.passOffset(e.n,e.handNo);
   if(e.passOff){
     e.phase='pass';
-    e.players.forEach((p,i)=>{if(!p.human)e.passes[i]=R.aiPass(e.hands[i],e.cfg)});
+    e.players.forEach((p,i)=>{if(!p.human)e.passes[i]=R.aiPass(e.hands[i],e.cfg,{level:e.cfg.ai||'medium',persona:p.persona})});
   }else startPlay(e);
 }
-function startPlay(e){e.phase='play';e.turn=e.hands.findIndex(h=>h.includes(R.leadCard(e.n)))}
+function startPlay(e){
+  e.phase='play';e.turn=e.hands.findIndex(h=>h.includes(R.leadCard(e.n)));
+  // Computers decide whether to go for the moon once they've seen their final hand.
+  e.plan=e.players.map((p,i)=>!p.human&&R.wantsMoon(e.hands[i],e.cfg.ai||'medium',p.persona)?'moon':null);
+}
 
 async function passing(e){
   const need=e.players.map((p,i)=>i).filter(i=>e.players[i].human&&!e.passes[i]);
@@ -669,7 +680,13 @@ async function playStep(e){
   const legal=R.legalPlays(e.hands[p],ctx);
   await pub(e);
   let c;
-  if(!pl.human){await sleep(T.think);c=R.aiPlay(e.hands[p],ctx,e.cfg)}
+  if(!pl.human){
+    await sleep(T.think);
+    // What a careful player at the table would know: every card played, who has taken points,
+    // who has shown out of a suit, and the scores. Never anyone else's hand.
+    c=R.aiPlay(e.hands[p],{...ctx,me:p,handPts:e.taken.map(R.trickPoints),played:[...e.taken.flat(),...e.trick.map(t=>t.c)],
+      voids:e.voids||[],totals:e.totals,level:e.cfg.ai||'medium',persona:pl.persona,plan:(e.plan||[])[p]},e.cfg);
+  }
   else{
     const r=await waitActs([pl.uid],(u,a)=>a.k==='play'&&a.g===e.gameId&&a.seq===e.seq&&legal.includes(a.c));
     if(r.restart)return;
@@ -677,6 +694,7 @@ async function playStep(e){
   }
   if(e!==E)return;
   e.hands[p]=e.hands[p].filter(x=>x!==c);
+  if(e.trick.length&&R.su(c)!==R.su(e.trick[0].c)){e.voids=e.voids||e.players.map(()=>[]);if(!e.voids[p].includes(R.su(e.trick[0].c)))e.voids[p].push(R.su(e.trick[0].c))}
   e.trick.push({p,c});
   if(R.su(c)==='H')e.heartsBroken=true;
   if(e.trick.length===e.n){
@@ -776,6 +794,8 @@ $('ov').onclick=e=>{
 };
 window.addEventListener('resize',()=>render());
 
+const personaTag=pl=>{const x=pl.persona&&R.PERSONAS[pl.persona];return x?`<div class="persona">${x.icon} ${x.label}</div>`:''};
+
 /* ---------- the Aaron clause ---------- */
 // If anyone named Aaron shoots the moon, every screen boos him. Purely cosmetic.
 const isAaron=n=>/^aaron(\s|$)/i.test(String(n||'').trim());
@@ -815,7 +835,7 @@ function render(){
     const p=(me+r)%n;
     const pts=S.handPts[p],jd=S.jdBy===p;
     const status=S.phase==='pass'?(S.passed[p]?'<span class="ok">passed ✓</span>':'choosing…'):`${S.counts[p]} cards`;
-    h+=`<div class="opp p-${pos(p)} ${S.turn===p?'turn':''}"><div class="nm">${esc(S.players[p].name)}</div><div class="tot">${S.totals[p]}</div><div class="meta">${status}</div><div class="meta">${pts?'♥ '+pts:''}${jd?' J♦':''}&nbsp;</div></div>`;
+    h+=`<div class="opp p-${pos(p)} ${S.turn===p?'turn':''}"><div class="nm">${esc(S.players[p].name)}</div>${personaTag(S.players[p])}<div class="tot">${S.totals[p]}</div><div class="meta">${status}</div><div class="meta">${pts?'♥ '+pts:''}${jd?' J♦':''}&nbsp;</div></div>`;
   }
   $('opps').innerHTML=h;
 
@@ -950,7 +970,7 @@ function renderOverlay(){
       ${IS_HOST?`<button id="exportGo">Export to Google Sheet</button><br><button id="lobbyGo" class="ghost">New game</button>`:'<p class="note">The host can export the scores and start a new game.</p>'}
       <details style="margin-top:8px"><summary class="note">Hand by hand</summary>${scoreTable()}</details>`;
   }else if(SCORES_OPEN){
-    html=`<h2>Scores</h2><p class="note">Play to ${S.cfg.target}${S.cfg.jd?' · Jack of ♦ = −10':''}</p>${scoreTable()}
+    html=`<h2>Scores</h2><p class="note">Play to ${S.cfg.target}${S.cfg.jd?' · Jack of ♦ = −10':''}${S.players.some(p=>!p.human)?` · ${(S.cfg.ai||'medium').replace(/^./,x=>x.toUpperCase())} computers`:''}</p>${scoreTable()}
       <button id="closeScores">Close</button>${IS_HOST?'<br><button id="quitGo" class="ghost">End game</button>':''}`;
   }
   if(html){

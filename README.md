@@ -27,6 +27,23 @@ Tap **Menu** (in a game) or **Main menu** (in the lobby) to go back to the main 
 - The game ends when someone reaches the target. Lowest score wins, and a tie means everyone tied wins.
 - **3 players:** 2♣ removed, 17 cards each. **5 players:** 2♣ and 2♦ removed, 10 cards each.
 
+## Computer players
+
+The game master picks **Easy**, **Medium** or **Hard** in the lobby. This applies to every computer seat, online or offline.
+
+| Level | How it plays |
+|---|---|
+| **Easy** | Makes mistakes, mostly passes hearts, and is slow to notice (or misses) someone shooting the moon. |
+| **Medium** | Solid play with the odd slip. Empties a one-card club or diamond suit when passing. Notices a moon attempt partway through and tries to stop it. |
+| **Hard** | Remembers every card played and who has run out of which suit. Passes with a plan: an unprotected Q♠, high spades, then emptying out clubs or diamonds so it can throw away anything when they're led. Spots a moon early, keeps a high heart to stop it, and takes a point itself or gives one to someone else. |
+
+On **Hard**, each computer has a personality, shown under its name:
+- 🌙 **Moon shooter:** aggressive. Plays its high cards early and goes for the moon whenever its hand gives it a real chance. There's always one at the table.
+- 🗡️ **Cutthroat:** saves the Q♠ and hearts for whoever is winning the game.
+- 🛡️ **Careful:** ducks everything and never tries the moon.
+
+Computers only use what a player at the table could know: the cards played, who has taken points, who has shown out of a suit, and the scores. They never see anyone's hand.
+
 ## Offline
 
 - **Play offline vs computer** on the main menu starts a game on your phone alone, against computer players. No signal is needed and it uses the same rules and settings (3/4/5 players, play to 50/100/150, Jack of ♦).
