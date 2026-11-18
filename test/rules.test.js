@@ -114,7 +114,7 @@ test('computer players only make legal moves, every hand scores correctly', () =
 });
 
 /* ---------------- computer levels ---------------- */
-import { moonThreat, assignPersonas, wantsMoon, moonStrength, deal as dealCards } from '../rules.js';
+import { moonThreat, handStyles, wantsMoon, moonStrength, deal as dealCards } from '../rules.js';
 
 test('hard passing empties a short club or diamond suit and keeps low spades', () => {
   const hand = ['4C', '9C', '3D', '6D', '8D', 'TD', '2S', '5S', '7S', '9S', '3H', '6H', '8H'];
@@ -160,15 +160,22 @@ test('stopping a moon', () => {
   assert.equal(aiPlay(['5H', 'AH', '2C'], { ...base, me: 0, trick: [{ p: 2, c: '4D' }, { p: 3, c: '2D' }, { p: 1, c: 'KD' }] }), '2C');
 });
 
-test('hard personalities: exactly one moon shooter, humans have none', () => {
+test('hard computers pick a fresh plan each hand from their cards', () => {
   const players = [{ human: true }, { human: false }, { human: false }, { human: false }];
-  for (let i = 0; i < 50; i++) {
-    const p = assignPersonas(players, 'hard');
-    assert.equal(p[0], null);
-    assert.equal(p.filter((x) => x === 'moon').length, 1);
-  }
-  assert.deepEqual(assignPersonas(players, 'medium'), [null, null, null, null]);
   const monster = ['AH', 'KH', 'QH', 'JH', 'TH', '9H', 'AS', 'KS', 'AC', 'KC', 'AD', 'KD', 'QD'];
+  const weak = ['2C', '3C', '4C', '5C', '2D', '3D', '4D', '5D', '2S', '3S', '4S', '6S', '7D'];
+  const queen = ['QS', '3C', '4C', '6C', '8C', '2D', '6D', '8D', '9D', '5S', '7S', '9C', '7C'];
+  const styles = handStyles([weak, monster, weak, queen], players, 'hard');
+  assert.deepEqual(styles, [null, 'moon', 'careful', 'cutthroat']);
+  // a different deal gives different plans: now nobody has a moon hand
+  assert.deepEqual(handStyles([monster, weak, queen, weak], players, 'hard'), [null, 'careful', 'cutthroat', 'careful']);
+  // at most one computer goes for the moon in any hand
+  for (let i = 0; i < 200; i++) {
+    const st = handStyles(dealCards(4), players, 'hard');
+    assert.equal(st[0], null);
+    assert.ok(st.filter((x) => x === 'moon').length <= 1);
+  }
+  assert.deepEqual(handStyles(dealCards(4), players, 'medium'), [null, null, null, null]);
   assert.ok(moonStrength(monster) > 30);
   assert.ok(wantsMoon(monster, 'hard', 'moon') && wantsMoon(monster, 'medium', null));
   assert.ok(!wantsMoon(monster, 'hard', 'careful') && !wantsMoon(monster, 'easy', null));

@@ -138,32 +138,38 @@ export function winners(totals) {
  *           Notices a moon attempt partway through. Shoots the moon only with a huge hand.
  *   hard    Tracks every card played and who is out of which suit. Passes with a plan
  *           (unprotected Q♠, high spades, voiding clubs or diamonds, then high cards).
- *           Spots a moon attempt early and stops it. Each computer gets a personality.
+ *           Spots a moon attempt early and stops it. Picks a game plan each hand from its cards.
  *
- * Personalities (hard only):
- *   moon       Aggressive. Goes for the moon whenever its hand gives it a real chance.
- *   cutthroat  Saves its points for whoever is winning the game, and defends hard.
+ * Hard game plans ("styles"), chosen fresh every hand from the dealt cards and never shown:
+ *   moon       Aggressive. Goes for the moon when its hand gives it a real chance.
+ *   cutthroat  Saves its points for whoever is winning the game.
  *   careful    Ducks everything and never tries the moon.
  */
 
 export const LEVELS = ['easy', 'medium', 'hard'];
-export const PERSONAS = {
-  moon: { icon: '🌙', label: 'Moon shooter' },
-  cutthroat: { icon: '🗡️', label: 'Cutthroat' },
-  careful: { icon: '🛡️', label: 'Careful' },
-};
+
 
 const highest = (cs) => cs.reduce((a, b) => (rv(b) > rv(a) ? b : a));
 const lowest = (cs) => cs.reduce((a, b) => (rv(b) < rv(a) ? b : a));
 const ofSuit = (cs, s) => cs.filter((c) => su(c) === s);
 const counts = (h) => { const c = { C: 0, D: 0, S: 0, H: 0 }; h.forEach((x) => c[su(x)]++); return c; };
 
-// One computer on hard is always the moon shooter; the rest are cutthroat or careful.
-export function assignPersonas(players, level, rnd = Math.random) {
-  if (level !== 'hard') return players.map(() => null);
-  const cpus = shuffle(players.map((p, i) => (p.human ? -1 : i)).filter((i) => i >= 0), rnd);
+// Hard computers pick a plan each hand from the cards they were dealt (before passing):
+//   the computer with the best moon hand, if it's good enough, plays aggressively and goes for it;
+//   one holding the Q♠ or lots of hearts saves its points for whoever is winning the game;
+//   everyone else plays careful.
+export function handStyles(hands, players, level) {
   const out = players.map(() => null);
-  cpus.forEach((i, k) => { out[i] = k === 0 ? 'moon' : (k % 2 ? 'cutthroat' : 'careful'); });
+  if (level !== 'hard') return out;
+  const cpus = players.map((p, i) => (p.human ? -1 : i)).filter((i) => i >= 0);
+  let best = -1, bestS = -1;
+  for (const i of cpus) { const s = moonStrength(hands[i]); if (s > bestS) { bestS = s; best = i; } }
+  for (const i of cpus) {
+    const h = hands[i];
+    if (i === best && bestS >= 20) out[i] = 'moon';
+    else if (h.includes('QS') || ofSuit(h, 'H').length >= Math.ceil(h.length * 0.3)) out[i] = 'cutthroat';
+    else out[i] = 'careful';
+  }
   return out;
 }
 

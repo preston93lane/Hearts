@@ -70,7 +70,6 @@ h1 span{color:var(--rose)}
 .opp .meta{opacity:.8;font-size:12px}
 .opp.turn,.mebar.turn{border-color:var(--gold);box-shadow:0 0 14px #facc1566}
 .opp .ok{color:#86efac}
-.opp .persona{font-size:11px;color:#fde68a;white-space:nowrap}
 .p-left{left:6px;top:46%;transform:translateY(-50%)}
 .p-right{right:6px;top:46%;transform:translateY(-50%)}
 .p-top{top:6px;left:50%;transform:translateX(-50%)}
@@ -234,7 +233,7 @@ h1 span{color:var(--rose)}
       <h4>Playing a card</h4>
       <p>Tap a card to pick it up, tap it again to play it.</p>
       <h4>Computer players</h4>
-      <p><b>Easy:</b> makes mistakes, slow to notice someone shooting the moon. <b>Medium:</b> solid, notices a moon partway through. <b>Hard:</b> counts cards, passes with a plan (like emptying out clubs or diamonds), and stops moons early. On Hard each computer has a personality: 🌙 Moon shooter (aggressive, goes for the moon), 🗡️ Cutthroat (saves its points for whoever's winning), 🛡️ Careful (ducks everything).</p>
+      <p><b>Easy:</b> makes mistakes, slow to notice someone shooting the moon. <b>Medium:</b> solid, notices a moon partway through. <b>Hard:</b> counts cards, passes with a plan, stops moons early, and changes its game plan from hand to hand.</p>
       <h4>Leaving</h4>
       <p>Tap Menu to go back to the main menu. Your seat is saved. Join again with the room code (same name) to sit back down where you were.</p>
     </div>
@@ -313,7 +312,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const T={think:850,trick:1500};
 const LET='ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_CFG={n:4,target:100,jd:false,ai:'medium'};
-const AI_NOTE={easy:'Easy computers make mistakes and are slow to spot a moon.',medium:'Medium computers play solid and catch a moon partway through.',hard:'Hard computers count cards, pass with a plan, and stop moons early. Each one gets a personality, and one always goes for the moon.'};
+const AI_NOTE={easy:'Easy computers make mistakes and are slow to spot a moon.',medium:'Medium computers play solid and catch a moon partway through.',hard:'Hard computers count cards, pass with a plan, stop moons early, and change their game plan every hand.'};
 const POS={3:['me','ul','ur'],4:['me','left','top','right'],5:['me','left','tl','tr','right']};
 const FLY={me:[0,170],left:[-170,0],right:[170,0],top:[0,-170],tl:[-110,-160],tr:[110,-160],ul:[-150,-100],ur:[150,-100]};
 const screen=id=>['menu','lobby','app'].forEach(x=>$(x).hidden=x!==id);
@@ -538,7 +537,6 @@ $('start').onclick=()=>{
   if(E)return;
   const n=CFG.n;
   const players=[...Array(n)].map((_,i)=>SEATS[i]?{uid:SEATS[i].uid,name:SEATS[i].name,human:true}:{name:'Computer '+(i+1),human:false});
-  R.assignPersonas(players,CFG.ai||'medium').forEach((pe,i)=>{if(pe)players[i].persona=pe});
   E={n,cfg:{...CFG},players,totals:Array(n).fill(0),log:[],handNo:1,phase:'deal',seq:0,
      gameId:gameIdNow(),hands:[],taken:[],trick:[],passes:{}};
   engine(E);
@@ -565,7 +563,7 @@ async function pub(e){
   e.seq++;
   const ctx=e.phase==='play';
   const data={
-    players:e.players.map(p=>({name:p.name,human:p.human,persona:p.persona||null})),n:e.n,cfg:e.cfg,totals:e.totals,log:e.log,
+    players:e.players.map(p=>({name:p.name,human:p.human})),n:e.n,cfg:e.cfg,totals:e.totals,log:e.log,
     handNo:e.handNo,passOff:e.passOff,phase:e.phase,passed:e.players.map((_,i)=>!!e.passes[i]),
     counts:e.hands.map(h=>h.length),handPts:e.taken.map(R.trickPoints),
     jdBy:e.cfg.jd?e.taken.findIndex(t=>t.includes('JD')):-1,
@@ -637,15 +635,17 @@ function dealHand(e){
   e.hands=R.deal(e.n);e.taken=e.hands.map(()=>[]);e.trick=[];e.trickNo=0;e.heartsBroken=false;
   e.result=null;e.trickWinner=-1;e.passes={};e.recv=null;e.voids=e.players.map(()=>[]);e.plan=e.players.map(()=>null);
   e.passOff=R.passOffset(e.n,e.handNo);
+  // Hard computers choose this hand's plan from the cards they were dealt. Kept secret.
+  e.styles=R.handStyles(e.hands,e.players,e.cfg.ai||'medium');
   if(e.passOff){
     e.phase='pass';
-    e.players.forEach((p,i)=>{if(!p.human)e.passes[i]=R.aiPass(e.hands[i],e.cfg,{level:e.cfg.ai||'medium',persona:p.persona})});
+    e.players.forEach((p,i)=>{if(!p.human)e.passes[i]=R.aiPass(e.hands[i],e.cfg,{level:e.cfg.ai||'medium',persona:(e.styles||[])[i]})});
   }else startPlay(e);
 }
 function startPlay(e){
   e.phase='play';e.turn=e.hands.findIndex(h=>h.includes(R.leadCard(e.n)));
   // Computers decide whether to go for the moon once they've seen their final hand.
-  e.plan=e.players.map((p,i)=>!p.human&&R.wantsMoon(e.hands[i],e.cfg.ai||'medium',p.persona)?'moon':null);
+  e.plan=e.players.map((p,i)=>!p.human&&R.wantsMoon(e.hands[i],e.cfg.ai||'medium',(e.styles||[])[i])?'moon':null);
 }
 
 async function passing(e){
@@ -685,7 +685,7 @@ async function playStep(e){
     // What a careful player at the table would know: every card played, who has taken points,
     // who has shown out of a suit, and the scores. Never anyone else's hand.
     c=R.aiPlay(e.hands[p],{...ctx,me:p,handPts:e.taken.map(R.trickPoints),played:[...e.taken.flat(),...e.trick.map(t=>t.c)],
-      voids:e.voids||[],totals:e.totals,level:e.cfg.ai||'medium',persona:pl.persona,plan:(e.plan||[])[p]},e.cfg);
+      voids:e.voids||[],totals:e.totals,level:e.cfg.ai||'medium',persona:(e.styles||[])[p],plan:(e.plan||[])[p]},e.cfg);
   }
   else{
     const r=await waitActs([pl.uid],(u,a)=>a.k==='play'&&a.g===e.gameId&&a.seq===e.seq&&legal.includes(a.c));
@@ -794,7 +794,6 @@ $('ov').onclick=e=>{
 };
 window.addEventListener('resize',()=>render());
 
-const personaTag=pl=>{const x=pl.persona&&R.PERSONAS[pl.persona];return x?`<div class="persona">${x.icon} ${x.label}</div>`:''};
 
 /* ---------- the Aaron clause ---------- */
 // If anyone named Aaron shoots the moon, every screen boos him. Purely cosmetic.
@@ -835,7 +834,7 @@ function render(){
     const p=(me+r)%n;
     const pts=S.handPts[p],jd=S.jdBy===p;
     const status=S.phase==='pass'?(S.passed[p]?'<span class="ok">passed ✓</span>':'choosing…'):`${S.counts[p]} cards`;
-    h+=`<div class="opp p-${pos(p)} ${S.turn===p?'turn':''}"><div class="nm">${esc(S.players[p].name)}</div>${personaTag(S.players[p])}<div class="tot">${S.totals[p]}</div><div class="meta">${status}</div><div class="meta">${pts?'♥ '+pts:''}${jd?' J♦':''}&nbsp;</div></div>`;
+    h+=`<div class="opp p-${pos(p)} ${S.turn===p?'turn':''}"><div class="nm">${esc(S.players[p].name)}</div><div class="tot">${S.totals[p]}</div><div class="meta">${status}</div><div class="meta">${pts?'♥ '+pts:''}${jd?' J♦':''}&nbsp;</div></div>`;
   }
   $('opps').innerHTML=h;
 

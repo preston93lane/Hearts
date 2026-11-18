@@ -37,10 +37,7 @@ The game master picks **Easy**, **Medium** or **Hard** in the lobby. This applie
 | **Medium** | Solid play with the odd slip. Empties a one-card club or diamond suit when passing. Notices a moon attempt partway through and tries to stop it. |
 | **Hard** | Remembers every card played and who has run out of which suit. Passes with a plan: an unprotected Q♠, high spades, then emptying out clubs or diamonds so it can throw away anything when they're led. Spots a moon early, keeps a high heart to stop it, and takes a point itself or gives one to someone else. |
 
-On **Hard**, each computer has a personality, shown under its name:
-- 🌙 **Moon shooter:** aggressive. Plays its high cards early and goes for the moon whenever its hand gives it a real chance. There's always one at the table.
-- 🗡️ **Cutthroat:** saves the Q♠ and hearts for whoever is winning the game.
-- 🛡️ **Careful:** ducks everything and never tries the moon.
+On **Hard**, each computer picks a game plan at the start of every hand from the cards it's dealt. The one with the best moon hand plays aggressively and goes for it; one holding the Q♠ or lots of hearts saves its points for whoever is winning the game; the rest play careful. The game never shows which computer is doing what.
 
 Computers only use what a player at the table could know: the cards played, who has taken points, who has shown out of a suit, and the scores. They never see anyone's hand.
 
