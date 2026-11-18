@@ -136,6 +136,8 @@ export function winners(totals) {
  *   medium  Solid basic play with the odd slip. Empties a one-card club or diamond suit when
  *           passing, otherwise sends high cards.
  *           Notices a moon attempt partway through. Shoots the moon only with a huge hand.
+ *   expert  Thinks ahead: imagines possible deals of the unseen cards and plays each option out
+ *           (see the end of this file). Passes like hard.
  *   hard    Tracks every card played and who is out of which suit. Passes with a plan
  *           (unprotected Q♠, high spades, voiding clubs or diamonds, then high cards).
  *           Spots a moon attempt early and stops it. Picks a game plan each hand from its cards.
@@ -146,7 +148,7 @@ export function winners(totals) {
  *   careful    Ducks everything and never tries the moon.
  */
 
-export const LEVELS = ['easy', 'medium', 'hard'];
+export const LEVELS = ['easy', 'medium', 'hard', 'expert'];
 
 
 const highest = (cs) => cs.reduce((a, b) => (rv(b) > rv(a) ? b : a));
@@ -200,6 +202,7 @@ export function wantsMoon(hand, level, persona, slack = 0) {
 
 export function aiPass(hand, cfg = {}, { level = 'medium', persona = null, rnd = Math.random } = {}) {
   if (level === 'easy') return passEasy(hand, cfg, rnd);
+  if (level === 'expert') level = 'hard';
   if (wantsMoon(hand, level, persona, 3)) return passForMoon(hand);
   return level === 'hard' ? passSmart(hand, cfg) : passMedium(hand, cfg);
 }
@@ -292,6 +295,11 @@ export function aiPlay(hand, ctx, cfg = {}) {
   if (legal.length === 1) return legal[0];
   const level = ctx.level || 'medium';
   const rnd = ctx.rnd || Math.random;
+  if (level === 'expert') {
+    const s = createExpertSearch(hand, ctx, cfg, rnd);
+    s.step(ctx.samples || 60);
+    return s.best();
+  }
   const slip = { easy: 0.3, medium: 0.08 }[level] || 0; // chance of an off-the-cuff play
   if (rnd() < slip) return legal[Math.floor(rnd() * legal.length)];
 
@@ -461,4 +469,150 @@ function smartPlay(hand, legal, ctx, { jd = false }) {
     return rest.reduce((a, b) => (c[su(b)] < c[su(a)] || (c[su(b)] === c[su(a)] && rv(b) > rv(a)) ? b : a));
   }
   return hearts.length ? highest(hearts) : highest(legal);
+}
+
+/* ----- expert: look-ahead search -----
+ *
+ * Before each card, the Expert imagines many ways the unseen cards could be split among the
+ * other players, using only deals that fit what it knows: who has shown out of which suit,
+ * the cards it passed (which the receiver still holds unless they've been played), and how many
+ * cards each player has left. In every imagined deal it plays each of its legal cards, plays the
+ * rest of the hand out with the Hard player's habits, and scores the result. It plays the card
+ * with the best average. No peeking: it never looks at anyone's real hand.
+ *
+ * Passing uses the Hard player's plan.
+ */
+
+const NO_SLIP = () => 1;
+
+// The Hard player without mistakes, used to play out the imagined hands quickly.
+function rolloutPlay(hand, ctx, cfg) {
+  const legal = legalPlays(hand, ctx);
+  if (legal.length === 1) return legal[0];
+  const threat = moonThreat(ctx, 'hard', NO_SLIP);
+  if (threat >= 0 && threat !== ctx.me) {
+    const c = stopMoon(legal, ctx, threat);
+    if (c) return c;
+  }
+  if (ctx.plan === 'moon' && moonAlive(ctx)) return shootPlay(hand, legal, ctx);
+  return smartPlay(hand, legal, ctx, cfg);
+}
+
+// One way the unseen cards could be held, consistent with what this player knows.
+export function sampleDeal({ unseen, counts, voids, known, me, n }, rnd = Math.random) {
+  const others = [...Array(n).keys()].filter((j) => j !== me);
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const useVoids = attempt < 30; // give up on void info only if the deal is impossible
+    const hands = [...Array(n)].map(() => []);
+    const cap = [...counts];
+    cap[me] = 0;
+    const taken = new Set();
+    for (const [j, cards] of Object.entries(known || {})) {
+      for (const c of cards) if (unseen.includes(c) && cap[j] > 0) { hands[j].push(c); cap[j]--; taken.add(c); }
+    }
+    const canHold = (j, c) => cap[j] > 0 && !(useVoids && (voids[j] || []).includes(su(c)));
+    const rest = shuffle(unseen.filter((c) => !taken.has(c)), rnd)
+      .sort((a, b) => others.filter((j) => canHold(j, a)).length - others.filter((j) => canHold(j, b)).length);
+    let ok = true;
+    for (const c of rest) {
+      const js = others.filter((j) => canHold(j, c));
+      if (!js.length) { ok = false; break; }
+      // Pick a player in proportion to how many cards they still need.
+      let r = rnd() * js.reduce((t, j) => t + cap[j], 0);
+      let pick = js[js.length - 1];
+      for (const j of js) { r -= cap[j]; if (r < 0) { pick = j; break; } }
+      hands[pick].push(c);
+      cap[pick]--;
+    }
+    if (ok) return hands;
+  }
+  return null;
+}
+
+// Plays a hand to the end from the given position. Returns each player's points for the hand.
+function playOut(st, cfg) {
+  const { n, lead, plans } = st;
+  const hands = st.hands.map((h) => [...h]);
+  const voids = st.voids.map((v) => [...(v || [])]);
+  const pts = [...st.pts];
+  const played = [...st.played];
+  let { trick, heartsBroken, trickNo, turn, jdBy } = st;
+  trick = [...trick];
+  for (;;) {
+    if (trick.length === n) {
+      const w = trickWinner(trick);
+      const cards = trick.map((t) => t.c);
+      pts[w] += trickPoints(cards);
+      if (cards.includes('JD')) jdBy = w;
+      trick = []; trickNo++; turn = w;
+      if (!hands[w].length) break;
+      continue;
+    }
+    const p = turn;
+    const ctx = { trick, firstTrick: trickNo === 0, heartsBroken, n, lead, me: p, handPts: pts,
+      played, voids, totals: st.totals, level: 'hard', plan: plans[p] };
+    const c = rolloutPlay(hands[p], ctx, cfg);
+    if (trick.length && su(c) !== su(trick[0].c) && !voids[p].includes(su(trick[0].c))) voids[p].push(su(trick[0].c));
+    hands[p] = hands[p].filter((x) => x !== c);
+    trick.push({ p, c });
+    played.push(c);
+    if (su(c) === 'H') heartsBroken = true;
+    turn = (p + 1) % n;
+  }
+  const moon = pts.findIndex((x) => x === 26);
+  const out = moon >= 0 ? pts.map((_, i) => (i === moon ? 0 : 26)) : pts;
+  if (cfg.jd && jdBy >= 0) out[jdBy] -= 10;
+  return out;
+}
+
+// ctx: the usual play ctx, plus counts (cards left per player), known ({player: cards I passed them}),
+// and jdBy (who has taken the J♦ so far, or -1).
+export function createExpertSearch(hand, ctx, cfg = {}, rnd = Math.random) {
+  const legal = legalPlays(hand, ctx);
+  const { n, me } = ctx;
+  const seen = new Set([...hand, ...(ctx.played || [])]);
+  const unseen = buildDeck(n).filter((c) => !seen.has(c));
+  const counts = ctx.counts || [...Array(n)].map((_, j) => (j === me ? hand.length : 0));
+  const voids = ctx.voids || [];
+  const known = {};
+  for (const [j, cards] of Object.entries(ctx.known || {})) known[j] = cards.filter((c) => unseen.includes(c));
+  const scores = legal.map(() => 0);
+  let samples = 0;
+  const myPlan = ctx.plan || (wantsMoon(hand, 'hard', null) ? 'moon' : null);
+  // If one other player has every point so far, picture them going for the moon.
+  const hp = ctx.handPts || [];
+  const holders = hp.map((x, j) => (x > 0 ? j : -1)).filter((j) => j >= 0);
+  const suspect = holders.length === 1 && holders[0] !== me && hp[holders[0]] >= 3 ? holders[0] : -1;
+  const base = { n, lead: ctx.lead || '2C', totals: ctx.totals || Array(n).fill(0),
+    pts: ctx.handPts || Array(n).fill(0), jdBy: ctx.jdBy ?? -1, trickNo: ctx.firstTrick ? 0 : 1 };
+  return {
+    legal,
+    get samples() { return samples; },
+    step(k = 1) {
+      if (legal.length === 1) return;
+      for (let i = 0; i < k; i++) {
+        const deal = sampleDeal({ unseen, counts, voids, known, me, n }, rnd);
+        if (!deal) return;
+        deal[me] = hand;
+        const plans = deal.map((h, j) => (j === me ? myPlan : j === suspect || wantsMoon(h, 'hard', null) ? 'moon' : null));
+        legal.forEach((c, ci) => {
+          const v = voids.map((x) => [...(x || [])]);
+          if (ctx.trick.length && su(c) !== su(ctx.trick[0].c)) v[me] = [...(v[me] || []), su(ctx.trick[0].c)];
+          const pts = playOut({ ...base, plans, voids: v,
+            hands: deal.map((h, j) => (j === me ? h.filter((x) => x !== c) : h)),
+            trick: [...ctx.trick, { p: me, c }], played: [...(ctx.played || []), c],
+            heartsBroken: ctx.heartsBroken || su(c) === 'H', turn: (me + 1) % n }, cfg);
+          const others = pts.reduce((t, x, j) => (j === me ? t : t + x), 0) / (n - 1);
+          scores[ci] += others - pts[me]; // higher is better: fewer points than the others
+        });
+        samples++;
+      }
+    },
+    best() {
+      let bi = 0;
+      for (let i = 1; i < legal.length; i++) if (scores[i] > scores[bi]) bi = i;
+      return legal[bi];
+    },
+    scores() { return legal.map((c, i) => [c, samples ? scores[i] / samples : 0]); },
+  };
 }

@@ -41,6 +41,9 @@ h1 span{color:var(--rose)}
 .seg button{background:transparent;color:#f8fafc;padding:7px 12px;font-size:15px;border-radius:8px}
 .seg button.on{background:var(--gold);color:#111}
 .seg button:disabled{opacity:.3}
+.opt.stack{flex-direction:column;align-items:stretch;gap:6px}
+.opt.stack span{text-align:left}
+.opt.stack .seg button{flex:1;padding:7px 4px}
 
 /* ---------- game screen ---------- */
 #app{display:flex;flex-direction:column;height:100svh;overflow:hidden}
@@ -171,7 +174,7 @@ h1 span{color:var(--rose)}
     <div class="opt"><span>Players</span><div class="seg" id="optN"><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button></div></div>
     <div class="opt"><span>Play to</span><div class="seg" id="optT"><button data-v="50">50</button><button data-v="100">100</button><button data-v="150">150</button></div></div>
     <div class="opt"><span>Jack of ♦ = −10</span><div class="seg" id="optJ"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
-    <div class="opt"><span>Computers</span><div class="seg" id="optA"><button data-v="easy">Easy</button><button data-v="medium">Medium</button><button data-v="hard">Hard</button></div></div>
+    <div class="opt stack"><span>Computers</span><div class="seg" id="optA"><button data-v="easy">Easy</button><button data-v="medium">Medium</button><button data-v="hard">Hard</button><button data-v="expert">Expert</button></div></div>
     <div class="dim" id="deckNote"></div>
   </div>
   <button id="start" class="btn-w" hidden>Start game</button>
@@ -233,7 +236,7 @@ h1 span{color:var(--rose)}
       <h4>Playing a card</h4>
       <p>Tap a card to pick it up, tap it again to play it.</p>
       <h4>Computer players</h4>
-      <p><b>Easy:</b> makes mistakes, slow to notice someone shooting the moon. <b>Medium:</b> solid, notices a moon partway through. <b>Hard:</b> counts cards, passes with a plan, stops moons early, and changes its game plan from hand to hand.</p>
+      <p><b>Easy:</b> makes mistakes, slow to notice someone shooting the moon. <b>Medium:</b> solid, notices a moon partway through. <b>Hard:</b> counts cards, passes with a plan, stops moons early, and changes its game plan from hand to hand. <b>Expert:</b> thinks ahead. Before each card it pictures hundreds of ways the unseen cards could be dealt (only ones that fit what it has seen) and plays each option out. It never looks at anyone's hand.</p>
       <h4>Leaving</h4>
       <p>Tap Menu to go back to the main menu. Your seat is saved. Join again with the room code (same name) to sit back down where you were.</p>
     </div>
@@ -312,7 +315,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const T={think:850,trick:1500};
 const LET='ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_CFG={n:4,target:100,jd:false,ai:'medium'};
-const AI_NOTE={easy:'Easy computers make mistakes and are slow to spot a moon.',medium:'Medium computers play solid and catch a moon partway through.',hard:'Hard computers count cards, pass with a plan, stop moons early, and change their game plan every hand.'};
+const AI_NOTE={easy:'Easy computers make mistakes and are slow to spot a moon.',medium:'Medium computers play solid and catch a moon partway through.',hard:'Hard computers count cards, pass with a plan, stop moons early, and change their game plan every hand.',expert:'Expert computers think ahead: before each card they picture the ways the other hands could be dealt and play out every option. They never see your cards.'};
 const POS={3:['me','ul','ur'],4:['me','left','top','right'],5:['me','left','tl','tr','right']};
 const FLY={me:[0,170],left:[-170,0],right:[170,0],top:[0,-170],tl:[-110,-160],tr:[110,-160],ul:[-150,-100],ur:[150,-100]};
 const screen=id=>['menu','lobby','app'].forEach(x=>$(x).hidden=x!==id);
@@ -680,7 +683,10 @@ async function playStep(e){
   const legal=R.legalPlays(e.hands[p],ctx);
   await pub(e);
   let c;
-  if(!pl.human){
+  if(!pl.human&&(e.cfg.ai||'medium')==='expert'){
+    c=await expertMove(e,p,ctx);
+    if(e!==E)return;
+  }else if(!pl.human){
     await sleep(T.think);
     // What a careful player at the table would know: every card played, who has taken points,
     // who has shown out of a suit, and the scores. Never anyone else's hand.
@@ -718,6 +724,26 @@ function endHand(e){
   e.log.push(r.pts);e.result=r;
   if(R.gameOver(e.totals,e.cfg.target)){e.phase='over';e.winners=R.winners(e.totals);e.date=localDate()}
   else e.phase='handover';
+}
+
+// Expert thinks in short bursts so the screen never freezes, for up to ~0.9 s.
+async function expertMove(e,p,ctx){
+  const t0=Date.now();
+  const known=e.passOff&&e.passes[p]?{[(p+e.passOff)%e.n]:e.passes[p]}:{};
+  const search=R.createExpertSearch(e.hands[p],{...ctx,me:p,handPts:e.taken.map(R.trickPoints),
+    played:[...e.taken.flat(),...e.trick.map(t=>t.c)],voids:e.voids||[],totals:e.totals,
+    counts:e.hands.map(h=>h.length),known,jdBy:e.taken.findIndex(t=>t.includes('JD')),plan:(e.plan||[])[p]},e.cfg);
+  if(search.legal.length>1){
+    while(Date.now()-t0<900&&search.samples<400){
+      const burst=Date.now();
+      while(Date.now()-burst<30&&search.samples<400)search.step(1);
+      await sleep(0);
+      if(e!==E)return search.best();
+    }
+  }
+  const left=T.think-(Date.now()-t0);
+  if(left>0)await sleep(left);
+  return search.best();
 }
 
 async function moonStep(e){

@@ -216,3 +216,58 @@ test('every level and personality plays only legal cards with full table knowled
     }
   }
 });
+
+/* ---------------- expert ---------------- */
+import { sampleDeal, createExpertSearch } from '../rules.js';
+
+test('imagined deals respect what the expert knows', () => {
+  const unseen = ['2C', '3C', '4C', '5D', '6D', '7D', '8S', '9S', 'TH', 'JH', 'QS', 'KH'];
+  for (let i = 0; i < 300; i++) {
+    const d = sampleDeal({ unseen, counts: [5, 4, 4, 4], voids: [[], ['C'], [], ['H']], known: { 2: ['QS'] }, me: 0, n: 4 });
+    assert.ok(d);
+    assert.deepEqual(d.slice(1).map((h) => h.length), [4, 4, 4]);
+    assert.ok(!d[1].some((c) => c[1] === 'C'), 'player 1 is out of clubs');
+    assert.ok(!d[3].some((c) => c[1] === 'H'), 'player 3 is out of hearts');
+    assert.ok(d[2].includes('QS'), 'the Q♠ I passed is still with player 2');
+    assert.deepEqual([...d[1], ...d[2], ...d[3]].sort(), [...unseen].sort());
+  }
+});
+
+test('expert makes the obvious plays', () => {
+  const base = { firstTrick: false, heartsBroken: true, n: 4, lead: '2C', handPts: [0, 0, 0, 0], totals: [0, 0, 0, 0] };
+  const pick = (hand, ctx) => { const s = createExpertSearch(hand, { ...base, ...ctx }, {}); s.step(80); return s.best(); };
+  // out of diamonds while someone else wins: dump the Q♠
+  assert.equal(pick(['QS', '2S', '3C', '4C'], { me: 3, trick: [{ p: 0, c: '5D' }, { p: 1, c: 'KD' }, { p: 2, c: '9D' }],
+    played: ['5D', 'KD', '9D'], counts: [3, 3, 3, 4] }), 'QS');
+  // last to play on a spade trick with the K♠ on it: drop the Q♠ underneath
+  assert.equal(pick(['QS', '3S', '4C', '5C'], { me: 3, trick: [{ p: 0, c: '5S' }, { p: 1, c: 'KS' }, { p: 2, c: '9S' }],
+    played: ['5S', 'KS', '9S'], counts: [3, 3, 3, 4] }), 'QS');
+});
+
+test('expert plays only legal cards through whole hands', () => {
+  for (const n of [3, 4, 5]) {
+    for (let g = 0; g < 4; g++) {
+      const hands = dealCards(n);
+      const taken = hands.map(() => []), voids = hands.map(() => []);
+      let turn = hands.findIndex((h) => h.includes(leadCard(n))), heartsBroken = false;
+      for (let t = 0; hands[0].length; t++) {
+        const trick = [];
+        for (let k = 0; k < n; k++) {
+          const p = (turn + k) % n;
+          const ctx = { trick, firstTrick: t === 0, heartsBroken, n, lead: leadCard(n), me: p, handPts: taken.map(trickPoints),
+            played: [...taken.flat(), ...trick.map((x) => x.c)], voids, totals: Array(n).fill(0),
+            counts: hands.map((h) => h.length), level: p === 0 ? 'expert' : 'hard', samples: 15 };
+          const c = aiPlay(hands[p], ctx, { jd: g % 2 === 0 });
+          assert.ok(legalPlays(hands[p], ctx).includes(c), `illegal ${c}`);
+          if (trick.length && c[1] !== trick[0].c[1] && !voids[p].includes(trick[0].c[1])) voids[p].push(trick[0].c[1]);
+          hands[p] = hands[p].filter((x) => x !== c);
+          trick.push({ p, c });
+          if (c[1] === 'H') heartsBroken = true;
+        }
+        turn = trickWinner(trick);
+        taken[turn].push(...trick.map((x) => x.c));
+      }
+      assert.equal(taken.map(trickPoints).reduce((a, b) => a + b, 0), 26);
+    }
+  }
+});

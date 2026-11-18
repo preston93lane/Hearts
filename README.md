@@ -29,12 +29,13 @@ Tap **Menu** (in a game) or **Main menu** (in the lobby) to go back to the main 
 
 ## Computer players
 
-The game master picks **Easy**, **Medium** or **Hard** in the lobby. This applies to every computer seat, online or offline.
+The game master picks **Easy**, **Medium**, **Hard** or **Expert** in the lobby. This applies to every computer seat, online or offline.
 
 | Level | How it plays |
 |---|---|
 | **Easy** | Makes mistakes, mostly passes hearts, and is slow to notice (or misses) someone shooting the moon. |
 | **Medium** | Solid play with the odd slip. Empties a one-card club or diamond suit when passing. Notices a moon attempt partway through and tries to stop it. |
+| **Expert** | Thinks ahead. Before each card it pictures a few hundred ways the unseen cards could be split between the other players, using only deals that fit what it knows (who has run out of which suit, the cards it passed you, how many cards everyone has left). It plays each of its options out in every one and picks the card that does best on average. Its moon defense and timing come from that look-ahead rather than fixed rules. It passes like Hard, and takes up to about a second per card. |
 | **Hard** | Remembers every card played and who has run out of which suit. Passes with a plan: an unprotected Q♠, high spades, then emptying out clubs or diamonds so it can throw away anything when they're led. Spots a moon early, keeps a high heart to stop it, and takes a point itself or gives one to someone else. |
 
 On **Hard**, each computer picks a game plan at the start of every hand from the cards it's dealt. The one with the best moon hand plays aggressively and goes for it; one holding the Q♠ or lots of hearts saves its points for whoever is winning the game; the rest play careful. The game never shows which computer is doing what.
