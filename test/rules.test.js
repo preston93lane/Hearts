@@ -271,3 +271,33 @@ test('expert plays only legal cards through whole hands', () => {
     }
   }
 });
+
+/* ---------------- J♦ and heart stoppers ---------------- */
+test('computers handle the J♦ well at every level that should', () => {
+  const base = { firstTrick: false, heartsBroken: true, n: 4, lead: '2C', handPts: [0, 0, 0, 0], totals: [0, 0, 0, 0], rnd: () => 0.99 };
+  const play = (level, hand, ctx) => {
+    const c = { ...base, level, samples: 60, ...ctx };
+    return aiPlay(hand, { ...c, counts: c.counts || [hand.length, hand.length, hand.length, hand.length] }, { jd: true });
+  };
+  for (const level of ['medium', 'hard', 'expert']) {
+    // someone's A♦ is winning: don't hand them your J♦, play another diamond
+    assert.notEqual(play(level, ['JD', '4D', '9C', '5S'], { me: 2, trick: [{ p: 0, c: '6D' }, { p: 1, c: 'AD' }], played: ['6D', 'AD'] }), 'JD', level);
+    // last to play, someone else's J♦ is in the trick and you can win it: take it
+    assert.equal(play(level, ['QD', '3D', '9C', '5S'], { me: 3, trick: [{ p: 0, c: '6D' }, { p: 1, c: 'JD' }, { p: 2, c: '8D' }],
+      played: ['6D', 'JD', '8D'] }), 'QD', level);
+    // last to play and your J♦ wins a trick with no points: take your own −10
+    assert.equal(play(level, ['JD', '3D', '9C', '5S'], { me: 3, trick: [{ p: 0, c: '6D' }, { p: 1, c: '9D' }, { p: 2, c: '8D' }],
+      played: ['6D', '9D', '8D'] }), 'JD', level);
+  }
+});
+
+test('computers keep their top heart early while a moon is possible', () => {
+  const hand = ['AH', '4H', 'KC', '9S', '7S', '5S', '3S', '2S', '8S', 'TC'];
+  const ctx = { firstTrick: false, heartsBroken: true, n: 4, lead: '2C', me: 3, handPts: [0, 0, 0, 0], totals: [0, 0, 0, 0],
+    trick: [{ p: 0, c: '5D' }, { p: 1, c: 'KD' }, { p: 2, c: '9D' }], played: ['5D', 'KD', '9D', '2D', '3D', '4D', '6D'],
+    rnd: () => 0.99, counts: [9, 9, 9, 10], samples: 60 };
+  for (const level of ['medium', 'hard', 'expert']) assert.notEqual(aiPlay(hand, { ...ctx, level }, {}), 'AH', level);
+  // ...but late in the hand, or once two players have points, it can go
+  assert.equal(aiPlay(['AH', '4H', 'KC'], { ...ctx, level: 'hard' }, {}), 'AH');
+  assert.equal(aiPlay(hand, { ...ctx, level: 'hard', handPts: [3, 0, 2, 0] }, {}), 'AH');
+});
