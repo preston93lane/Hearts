@@ -5,12 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b2e1a">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Hearts</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%99%A5%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <style>
-:root{--felt:#14532d;--felt2:#0b2e1a;--gold:#facc15;--rose:#f43f5e;--cw:58px;--ch:82px}
+:root{--felt:#14532d;--felt2:#0b2e1a;--gold:#facc15;--rose:#f43f5e;--cw:58px;--ch:82px;
+  /* Space taken by the Dynamic Island / notch / home bar (and its blur), so nothing sits under it. */
+  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;min-height:100%;background:var(--felt2);color:#f8fafc;font-family:system-ui,-apple-system,Roboto,sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
@@ -24,7 +28,7 @@ input{font:inherit;width:100%;max-width:300px;padding:12px;border-radius:10px;bo
 .dim{opacity:.7;font-size:14px}
 .err{color:#fda4af;min-height:20px;font-size:14px}
 
-#menu,#lobby{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 16px;text-align:center}
+#menu,#lobby{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:calc(var(--sat) + 28px) calc(var(--sar) + 16px) calc(var(--sab) + 24px) calc(var(--sal) + 16px);text-align:center}
 h1{font-size:44px;margin:0 0 4px;letter-spacing:1px}
 h1 span{color:var(--rose)}
 .or{opacity:.7;font-size:14px;margin-top:8px}
@@ -47,7 +51,7 @@ h1 span{color:var(--rose)}
 
 /* ---------- game screen ---------- */
 #app{display:flex;flex-direction:column;height:100svh;overflow:hidden}
-#top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 12px 6px;font-size:14px}
+#top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(var(--sat) + 12px) calc(var(--sar) + 12px) 6px calc(var(--sal) + 12px);font-size:14px}
 #top b{color:var(--gold)}
 #tl,#tr{white-space:nowrap;font-size:13.5px}
 #tl{line-height:1.3}
@@ -59,7 +63,7 @@ h1 span{color:var(--rose)}
 .moonbtns button{display:block;width:100%;margin:8px 0}
 /* Aaron shot the moon. Boo. (Just for show, scoring is unchanged.) */
 .boo{position:fixed;inset:0;z-index:200;pointer-events:none;overflow:hidden}
-.boo-txt{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 64px);transform:translateX(-50%);text-align:center;font-size:64px;font-weight:900;color:#ef4444;
+.boo-txt{position:absolute;left:50%;top:calc(var(--sat) + 64px);transform:translateX(-50%);text-align:center;font-size:64px;font-weight:900;color:#ef4444;
   text-shadow:0 4px 0 #7f1d1d,0 0 24px #000;animation:booshake .25s infinite alternate,boofade 4.5s forwards;white-space:nowrap}
 .boo-txt small{display:block;font-size:20px;color:#fff;text-shadow:0 2px 6px #000}
 .boo .bf{position:absolute;bottom:-60px;font-size:38px;animation:boorise 3.6s ease-in forwards}
@@ -107,7 +111,7 @@ h1 span{color:var(--rose)}
 #hand .card.sel{transform:translateY(-16px)}
 #hand .card.off{filter:brightness(.55)}
 #hand .card.recv{box-shadow:0 0 0 3px var(--gold),0 3px 8px #0007}
-#actbar{display:flex;justify-content:center;gap:10px;padding:6px 12px calc(env(safe-area-inset-bottom) + 10px);min-height:58px}
+#actbar{display:flex;justify-content:center;gap:10px;padding:6px calc(var(--sar) + 12px) calc(var(--sab) + 10px) calc(var(--sal) + 12px);min-height:58px}
 
 .card{background:#fff;color:#111;border-radius:7px;box-shadow:0 2px 6px #0007;position:relative;overflow:hidden}
 .card.red{color:#dc2626}
@@ -116,9 +120,9 @@ h1 span{color:var(--rose)}
 .card .cs{position:absolute;right:5px;bottom:2px;font-size:30px;line-height:1}
 
 /* ---------- overlays & sheets ---------- */
-#ov,.sheet-back{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+#ov,.sheet-back{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:50;padding:calc(var(--sat) + 16px) calc(var(--sar) + 16px) calc(var(--sab) + 16px) calc(var(--sal) + 16px)}
 .sheet-back.show{display:flex}
-.panel{background:#fff;color:#111;border-radius:16px;padding:18px;width:100%;max-width:380px;text-align:center;max-height:92svh;overflow:auto;user-select:text;-webkit-user-select:text}
+.panel{background:#fff;color:#111;border-radius:16px;padding:18px;width:100%;max-width:380px;text-align:center;max-height:calc(100svh - var(--sat) - var(--sab) - 32px);overflow:auto;user-select:text;-webkit-user-select:text}
 .panel h2{margin:0 0 8px}
 .panel p{margin:6px 0;font-size:15px}
 .panel table{width:100%;border-collapse:collapse;margin:10px 0;font-size:15px}
@@ -139,7 +143,7 @@ h1 span{color:var(--rose)}
 .xrow input{flex:1;text-align:left}
 .xrow .sc{width:52px;text-align:right;font-weight:700}
 .big{font-size:40px}
-.toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;z-index:100;opacity:0;transition:opacity .3s;pointer-events:none;font-size:14px;max-width:90vw;text-align:center}
+.toast{position:fixed;bottom:calc(var(--sab) + 90px);left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;z-index:100;opacity:0;transition:opacity .3s;pointer-events:none;font-size:14px;max-width:90vw;text-align:center}
 .toast.show{opacity:1}
 </style>
 </head>
