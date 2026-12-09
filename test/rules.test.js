@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildDeck, deal, leadCard, passOffset, passLabel, legalPlays, trickWinner, scoreHand,
-  aiPass, aiPlay, trickPoints, winners, gameOver, moonOutcomes, aiMoonChoice,
+  aiPass, aiPlay, quickFinish, trickPoints, winners, gameOver, moonOutcomes, aiMoonChoice,
 } from '../rules.js';
 
 test('deck sizes deal evenly for 3, 4 and 5 players', () => {
@@ -300,4 +300,20 @@ test('computers keep their top heart early while a moon is possible', () => {
   // ...but late in the hand, or once two players have points, it can go
   assert.equal(aiPlay(['AH', '4H', 'KC'], { ...ctx, level: 'hard' }, {}), 'AH');
   assert.equal(aiPlay(hand, { ...ctx, level: 'hard', handPts: [3, 0, 2, 0] }, {}), 'AH');
+});
+
+test('quickFinish ends a hand early only when the rest cannot change the score', () => {
+  // No point cards left anywhere.
+  assert.deepEqual(quickFinish([['2C', '5D'], ['9C', 'KS'], ['AC', '3D'], ['4S', 'TD']], 1), { by: -1 });
+  // J♦ still out with the J♦ rule on: keep playing. Off: nothing left to score.
+  assert.equal(quickFinish([['2C'], ['JD'], ['AC'], ['4S']], 0, { jd: true }), null);
+  assert.deepEqual(quickFinish([['2C'], ['JD'], ['AC'], ['4S']], 0, { jd: false }), { by: -1 });
+  // Leader holds the top cards of every suit they have: they take the rest.
+  const hands = [['AS', 'KS', 'AH'], ['QS', '2C', '3C'], ['5H', '9D', 'TS'], ['2H', '3H', 'JC']];
+  assert.deepEqual(quickFinish(hands, 0), { by: 0, cards: ['AS', 'KS', 'AH'] });
+  // Someone else holds a higher spade: not guaranteed.
+  assert.equal(quickFinish([['KS', 'AH'], ['AS', '2C'], ['5H', '9D'], ['2H', '3H']], 0), null);
+  // Only the leader's cards matter; others' suits the leader lacks never get led.
+  assert.deepEqual(quickFinish([['AH'], ['AC'], ['5H'], ['QS']], 0), { by: 0, cards: ['AH'] });
+  assert.equal(quickFinish([[], [], [], []], 0), null);
 });

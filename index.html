@@ -323,7 +323,7 @@ const OFF_CODE='SOLO', OFF_UID='this-phone';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const T={think:850,trick:1500};
+const T={think:850,trick:1500,claim:2600};
 const LET='ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_CFG={n:4,target:100,jd:false,ai:'medium'};
 const AI_NOTE={easy:'Easy computers make mistakes and are slow to spot a moon.',medium:'Medium computers play solid and catch a moon partway through.',hard:'Hard computers count cards, pass with a plan, stop moons early, and change their game plan every hand.',expert:'Expert computers think ahead: before each card they picture the ways the other hands could be dealt and play out every option. They never see your cards.'};
@@ -581,7 +581,7 @@ async function pub(e){
     handNo:e.handNo,passOff:e.passOff,phase:e.phase,passed:e.players.map((_,i)=>!!e.passes[i]),
     counts:e.hands.map(h=>h.length),handPts:e.taken.map(R.trickPoints),
     jdBy:e.cfg.jd?e.taken.findIndex(t=>t.includes('JD')):-1,
-    trick:e.trick,turn:(ctx&&(e.trickWinner??-1)<0)?e.turn:-1,trickNo:e.trickNo,heartsBroken:e.heartsBroken,
+    trick:e.trick,turn:(ctx&&(e.trickWinner??-1)<0&&!e.claim)?e.turn:-1,claim:ctx?e.claim||null:null,trickNo:e.trickNo,heartsBroken:e.heartsBroken,
     trickWinner:e.trickWinner??-1,result:e.result||null,
     moonBy:e.phase==='moon'?e.moonBy:-1,moonOpts:e.phase==='moon'?e.moonOpts:null,winners:e.winners||null,
     gameId:e.gameId,date:e.date||null,seq:e.seq
@@ -686,9 +686,17 @@ async function playStep(e){
     const w=R.trickWinner(e.trick);
     e.taken[w].push(...e.trick.map(t=>t.c));
     e.trick=[];e.trickNo++;e.turn=w;e.trickWinner=-1;
-    if(!e.hands[w].length)endHand(e);
+    if(!e.hands[w].length){endHand(e);return}
+    // Nothing left to score, or the leader is sure to take every trick: skip to the end.
+    const q=R.quickFinish(e.hands,w,e.cfg);
+    if(q){
+      e.claim=q;await pub(e);await sleep(T.claim);
+      if(e!==E)return;
+      finishClaim(e);
+    }
     return;
   }
+  if(e.claim){finishClaim(e);return}
   const p=e.turn,pl=e.players[p];
   const ctx={trick:e.trick,firstTrick:e.trickNo===0,heartsBroken:e.heartsBroken,n:e.n,lead:R.leadCard(e.n)};
   const legal=R.legalPlays(e.hands[p],ctx);
@@ -719,6 +727,13 @@ async function playStep(e){
     await pub(e);
     await sleep(T.trick);
   }else e.turn=(p+1)%e.n;
+}
+
+function finishClaim(e){
+  const q=e.claim,rest=e.hands.flat();
+  if(q.by>=0)e.taken[q.by].push(...rest);
+  e.hands=e.hands.map(()=>[]);e.claim=null;
+  endHand(e);
 }
 
 function endHand(e){
@@ -870,7 +885,7 @@ function render(){
   for(let r=1;r<n;r++){
     const p=(me+r)%n;
     const pts=S.handPts[p],jd=S.jdBy===p;
-    const status=S.phase==='pass'?(S.passed[p]?'<span class="ok">passed ✓</span>':'choosing…'):`${S.counts[p]} cards`;
+    const status=S.phase==='pass'?(S.passed[p]?'<span class="ok">passed ✓</span>':'choosing…'):`${S.counts[p]} card${S.counts[p]===1?'':'s'}`;
     h+=`<div class="opp p-${pos(p)} ${S.turn===p?'turn':''}"><div class="nm">${esc(S.players[p].name)}</div><div class="tot">${S.totals[p]}</div><div class="meta">${status}</div><div class="meta">${pts?'♥ '+pts:''}${jd?' J♦':''}&nbsp;</div></div>`;
   }
   $('opps').innerHTML=h;
@@ -933,7 +948,10 @@ function renderMsg(seated,nm){
     else if(!iPassed())m=`Pick 3 cards to pass to <b>${esc(S.players[to].name)}</b>`;
     else{const w=S.players.filter((p,i)=>!S.passed[i]).map(p=>esc(p.name));m=`Waiting for ${w.join(', ')} to pass…`}
   }else if(S.phase==='play'){
-    if(S.trickWinner>=0){
+    if(S.claim){
+      m=S.claim.by<0?'<b>No points left.</b> Dealing out the rest…'
+        :`<b>${nm(S.claim.by)}</b> ${S.claim.by===MY?'take':'takes'} the rest of the tricks<br><span class="dim">${S.claim.cards.map(R.label).join(' ')}</span>`;
+    }else if(S.trickWinner>=0){
       const pts=R.trickPoints(S.trick.map(t=>t.c));
       m=`<b>${nm(S.trickWinner)}</b> ${S.trickWinner===MY?'take':'takes'} the trick${pts?` (+${pts})`:''}${S.cfg.jd&&S.trick.some(t=>t.c==='JD')?' with the J♦ (−10)':''}`;
     }else if(S.turn===MY&&seated){
@@ -948,7 +966,8 @@ function renderMsg(seated,nm){
       if(recv)m+=`<br><span class="dim">You were passed ${recv.map(R.label).join(' ')}</span>`;
     }
   }
-  $('msg').innerHTML=m;
+  // One span per line so a bold name stays on the same line as the words after it.
+  $('msg').innerHTML=m?m.split('<br>').map(x=>`<span>${x}</span>`).join(''):'';
 }
 
 function renderActs(seated){

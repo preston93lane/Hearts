@@ -83,6 +83,22 @@ export function trickWinner(trick) {
   return best.p;
 }
 
+// Checked between tricks: can the rest of the hand be skipped without changing the score?
+// hands: the cards everyone still holds; leader: who leads the next trick.
+// Returns {by:-1} when no point cards are left (J♦ counts when it's on), {by:leader, cards}
+// when the leader is sure to win every remaining trick, or null to keep playing.
+// The leader keeps the lead as long as they win, and every card they hold beats every
+// other card left in its suit, so whatever they lead wins.
+export function quickFinish(hands, leader, cfg = {}) {
+  const rest = hands.flat();
+  if (!rest.length) return null;
+  if (!rest.some((c) => isPointCard(c) || (cfg.jd && c === 'JD'))) return { by: -1 };
+  const mine = hands[leader];
+  const others = hands.filter((_, i) => i !== leader).flat();
+  if (mine.every((c) => others.every((o) => su(o) !== su(c) || rv(o) < rv(c)))) return { by: leader, cards: [...mine] };
+  return null;
+}
+
 // taken: array (per player) of the cards they won this hand.
 // moonChoice: what the moon shooter picked, 'add' (everyone else +26) or 'sub' (shooter −26).
 // Returns points per player for the hand, plus who shot the moon / took J♦.

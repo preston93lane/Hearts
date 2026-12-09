@@ -24,6 +24,7 @@ Tap **Menu** (in a game) or **Main menu** (in the lobby) to go back to the main 
 - The lowest club leads the first trick (2♣, or 3♣ with 3 or 5 players). You must follow suit. No hearts or Q♠ on the first trick unless you have nothing else. Hearts can't be led until one has been played.
 - Each heart is 1 point, Q♠ is 13. Take all of them (shoot the moon) and you choose: everyone else gets +26, or you take 26 off your own score. The computer picks for itself.
 - Jack of Diamonds option: whoever takes the J♦ gets −10.
+- Quick finish: between tricks, if no points are left (hearts, Q♠, and the J♦ when that option is on), or whoever leads holds the top remaining card in every suit they have, the game shows it for a moment and ends the hand. The score is the same as if it had been played out.
 - The game ends when someone reaches the target. Lowest score wins, and a tie means everyone tied wins.
 - **3 players:** 2♣ removed, 17 cards each. **5 players:** 2♣ and 2♦ removed, 10 cards each.
 

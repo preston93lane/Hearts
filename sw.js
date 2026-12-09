@@ -1,6 +1,6 @@
 // Keeps a copy of the game on the phone so it opens with no signal.
 // Bump VERSION when shipping changes so phones drop the old copy.
-const VERSION = 'hearts-v7';
+const VERSION = 'hearts-v8';
 const LOCAL = ['./', './index.html', './rules.js', './manifest.webmanifest', './icon.svg'];
 const FIREBASE = ['app', 'auth', 'database'].map(
   (m) => `https://www.gstatic.com/firebasejs/10.12.2/firebase-${m}-compat.js`);
