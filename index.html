@@ -373,7 +373,7 @@ function leaveRoom(){
     :'Leave the game? Your seat is saved. Join again with the room code to sit back down.'))return;
   LISTENS.forEach(r=>r.off());LISTENS=[];
   if(E){E=null;HOSTGO=null;ACT_LISTENERS.forEach(f=>f())}
-  CODE='';S=null;STATUS='lobby';MY=-1;IS_HOST=false;SEATS=[];PV={};SEL=[];SCORES_OPEN=false;TRICK_KEY='';
+  CODE='';S=null;STATUS='lobby';MY=-1;IS_HOST=false;SEATS=[];PV={};SEL=[];SCORES_OPEN=false;TRICK_KEY='';forgetSent();
   $('ov').style.display='none';$('ov').dataset.k='';
   ['invHostBack','exportBack'].forEach(closeSheet);
   $('rejoin').hidden=true;
@@ -492,11 +492,13 @@ async function enter(code,name){
     const st=s.val()||{status:'lobby'};
     STATUS=st.status;
     if(st.status==='playing'){
+      const was=S&&S.gameId;
       try{S=JSON.parse(st.data)}catch{return}
+      if(was&&was!==S.gameId)forgetSent();
       if(IS_HOST&&!E)return resumeOrReset();
       screen('app');render();
     }else{
-      S=null;SCORES_OPEN=false;CFG={...DEFAULT_CFG,...(st.cfg||{})};
+      S=null;SCORES_OPEN=false;forgetSent();CFG={...DEFAULT_CFG,...(st.cfg||{})};
       screen('lobby');lobbyUI();$('ov').style.display='none';
     }
   });
@@ -794,6 +796,9 @@ function backToLobby(){
 
 /* ---------- player moves ---------- */
 let PASS_SENT='';
+// Moves sent in one game must not count in the next, or it thinks you've already passed
+// and won't let you pick cards. (A new game started in the same minute has the same ID.)
+function forgetSent(){SENT=-1;PASS_SENT=''}
 function send(a){
   const seq=S.seq;SENT=seq;
   if(a.k==='pass')PASS_SENT=S.gameId+S.handNo;
